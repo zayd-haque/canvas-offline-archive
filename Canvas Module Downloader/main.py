@@ -312,7 +312,9 @@ def run_local_reclassify(output_dir: str, course_name: str, keep_backups: int = 
     if not any(os.path.isfile(contained_path(folder, "canvas_course.json")) for folder in (course_root, output_dir)):
         raise ValueError("Reclassification requires an existing course blueprint")
     temp_dir = contained_path(output_dir, ".temp_downloads")
-    if os.path.exists(temp_dir) and os.listdir(temp_dir):
+    # A capture can leave its syllabus text cache behind; that is not a staged file.
+    leftovers = [n for n in os.listdir(temp_dir) if n not in {".syllabus_cache.txt"}] if os.path.exists(temp_dir) else []
+    if leftovers:
         raise ValueError("Existing staging files must be recovered before reclassification")
     os.makedirs(temp_dir, mode=0o700, exist_ok=True)
     staged = []
