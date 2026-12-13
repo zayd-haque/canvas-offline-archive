@@ -488,3 +488,98 @@ def query_llm(prompt: str, config: dict, timeout: int = 25, as_json: bool = Fals
         print(f"   ⚠️ Local Ollama request failed: {e}")
 
     raise ProviderError('Ollama request failed. No fallback was attempted.')
+
+
+# The Decisions endpoint has its own quota, separate from generateContent.
+_decisions_pace_lock = threading.Lock()
+_decisions_next_start = 0.0
+GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
+GEMINI_DECISIONS_MODEL = "gemini-decision-1"
+
+
+def _wait_decisions_slot(config):
+    global _decisions_next_start
+    is_paid = str(config.get('gemini_tier', 'free')).strip().lower() == 'paid'
+    # Published limits: 200 requests/minute free, 1,500 on paid Tier 1.
+    default_rpm, max_rpm = (600.0, 1400.0) if is_paid else (120.0, 180.0)
+    try:
+        rpm = float(config.get('gemini_decisions_requests_per_minute', default_rpm))
+        if not math.isfinite(rpm) or rpm <= 0:
+            rpm = default_rpm
+    except (TypeError, ValueError):
+        rpm = default_rpm
+    rpm = min(rpm, max_rpm)
+    with _decisions_pace_lock:
+        wait = max(0, _decisions_next_start - time.monotonic())
+        if wait:
+            time.sleep(wait)
+        _decisions_next_start = time.monotonic() + 60 / rpm
+
+
+def query_gemini_decisions(input_text: str, questions: dict, config: dict, timeout: int = 20) -> dict:
+    """Ask gemini-decision-1 closed-set questions about one input.
+
+    Returns the ``answers`` mapping keyed by question name. The same Gemini
+    key, redaction and no-fallback policy as query_llm apply. Raises
+    ProviderError on any failure; callers decide nothing on their own.
+    """
+    gemini_key = get_gemini_api_key(config)
+    if not gemini_key:
+        raise ProviderError('Gemini is selected but its API key is missing. No fallback was attempted.')
+    from cloud_privacy import redact_cloud_text
+    text = str(input_text)
+    if len(gemini_key) >= 8:
+        text = text.replace(gemini_key, "[REDACTED_CREDENTIAL]")
+    text = redact_cloud_text(text)
+    payload = {"model": GEMINI_DECISIONS_MODEL, "input": text, "questions": questions}
+    headers = {"Content-Type": "application/json", "x-goog-api-key": gemini_key}
+
+    reasons = []
+    for attempt in range(1, 4):
+        delay = 0
+        status = None
+        try:
+            _wait_decisions_slot(config)
+            res = _session.post(GEMINI_DECISIONS_URL, json=payload, headers=headers, timeout=timeout)
+            status = res.status_code
+            if status == 200:
+                data = res.json()
+                answers = data.get('answers') if isinstance(data, dict) else None
+                if isinstance(answers, dict) and all(isinstance(answers.get(name), dict) for name in questions):
+                    return answers
+                reason = 'HTTP 200 without an answer for every question'
+            else:
+                hints = {400: 'request rejected (limits or safety filter)', 401: 'authentication failed',
+                         403: 'permission denied', 404: 'Decisions API not available for this key',
+                         429: 'quota/rate limit', 500: 'server error', 503: 'service unavailable'}
+                reason = f'HTTP {status}: {hints.get(status, "request rejected")}'
+                data = {}
+                try:
+                    data = res.json()
+                except (ValueError, TypeError):
+                    pass
+                if status == 429:
+                    delay = _gemini_cooldown(res, data)
+                    if delay > 300:
+                        reason += f'; server requests {delay:g}s cooldown; retry this job later'
+                        delay = 0
+                elif status in (500, 503):
+                    delay = 4 * attempt
+        except Exception as exc:
+            if isinstance(exc, requests.exceptions.Timeout):
+                kind = 'timeout'
+            elif isinstance(exc, requests.exceptions.ConnectionError):
+                kind = 'connection error'
+            elif isinstance(exc, (ValueError, TypeError, AttributeError, KeyError)):
+                kind = 'invalid response'
+            else:
+                kind = 'request error'
+            reason = f'HTTP {status}; {kind}' if status is not None else kind
+            delay = 2
+        reasons.append(f'attempt {attempt}/3: {reason}')
+        retry = attempt < 3 and delay > 0
+        print(f'   ⚠️ Gemini Decisions {reasons[-1]}; {"retrying in %ss" % delay if retry else "stopping"}.', flush=True)
+        if not retry:
+            break
+        time.sleep(delay)
+    raise ProviderError('Gemini Decisions failed (' + ' | '.join(reasons) + '). No fallback was attempted.')

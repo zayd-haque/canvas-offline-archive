@@ -548,6 +548,16 @@ def categorize_with_ai(file_path: str, fallback_title: str, output_dir: str,
     custom_keywords_prompt = build_custom_keywords_prompt(config, category_map)
     categories_prompt = build_categories_prompt(folders)
 
+    # Opt-in hybrid: Gemini Decisions first, Flash-Lite only for uncertain files.
+    if provider == "gemini" and str(config.get("gemini_classifier", "flash-lite")).lower() == "decisions":
+        import decisions_classifier
+        decision = decisions_classifier.classify(
+            file_name, fallback_title, module_name, content_preview, course_context[:1500], config, folders)
+        if not decision["escalate"]:
+            print(f"   🤖 Gemini Decisions ({decision['confidence']:.2f}) Selected: [{decision['folder']}]")
+            return decision["folder"]
+        print(f"   ↪ Gemini Decisions unsure ({decision['escalate']}); asking Gemini Flash-Lite.")
+
     prompt = f"""You are an academic course document classifier.
 Select the single best category number (1-{num_categories}) for the document below.
 
