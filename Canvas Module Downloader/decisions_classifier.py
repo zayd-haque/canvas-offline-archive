@@ -1,5 +1,5 @@
 # decisions_classifier.py
-# Default Gemini classification: gemini-decision-1 answers closed-set questions,
+# Opt-in Gemini classification: gemini-decision-1 answers closed-set questions,
 # code applies the exact checks, and uncertain files go to Gemini Flash-Lite.
 """Classify one document with the Gemini Decisions API.
 

@@ -1,4 +1,4 @@
-"""Gemini Decisions hybrid classifier (default Gemini mode), with every HTTP call mocked."""
+"""Gemini Decisions hybrid classifier (opt-in), with every HTTP call mocked."""
 import tests
 import contextlib
 import io
@@ -164,12 +164,13 @@ class OrganizerIntegrationTests(unittest.TestCase):
             self.assertEqual(self.run_ai({'llm_provider': 'gemini', 'gemini_classifier': 'flash-lite'}), 'Lecture Slides')
         decisions.assert_not_called()
 
-    def test_default_gemini_mode_uses_decisions(self):
-        with patch.object(dc, 'query_gemini_decisions', return_value=answers('lecture')) as decisions, \
-                patch.object(organizer, 'query_llm') as flash:
+    def test_default_gemini_mode_stays_flash_lite(self):
+        number = next(n for n, name in organizer.build_category_map(organizer.DEFAULT_FOLDERS).items()
+                      if name == 'Lecture Slides')
+        with patch.object(dc, 'query_gemini_decisions') as decisions, \
+                patch.object(organizer, 'query_llm', return_value=str(number)):
             self.assertEqual(self.run_ai({'llm_provider': 'gemini'}), 'Lecture Slides')
-        decisions.assert_called_once()
-        flash.assert_not_called()
+        decisions.assert_not_called()
 
     def test_ollama_and_rules_never_call_decisions(self):
         with patch.object(dc, 'query_gemini_decisions') as decisions:

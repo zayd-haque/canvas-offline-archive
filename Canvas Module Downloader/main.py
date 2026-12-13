@@ -582,7 +582,7 @@ def main():
     parser.add_argument("--provider", choices=["gemini", "ollama", "rules"], help="LLM provider for organization (gemini, ollama, or rules)")
     parser.add_argument("--model", help="Specific model name (e.g. 'qwen2.5:7b', 'qwen2.5:3b', or 'gemini-flash-lite-latest')")
     parser.add_argument("--tier", choices=["free", "paid"], help="Gemini tier ('free' or 'paid')")
-    parser.add_argument("--gemini-classifier", choices=["flash-lite", "decisions"], help="How Gemini classifies files: 'decisions' (default: Gemini Decisions first, Flash-Lite for uncertain files) or 'flash-lite' (Flash-Lite for every file)")
+    parser.add_argument("--gemini-classifier", choices=["flash-lite", "decisions"], help="How Gemini classifies files: 'flash-lite' (default) or 'decisions' (experimental: Gemini Decisions first, Flash-Lite for uncertain files)")
     parser.add_argument("--output-dir", "--dir", dest="output_dir", help="Base output directory for course downloads (defaults to configured default_course_dir or ~/Desktop)")
     parser.add_argument("--headless", action="store_true", help="Run browser automation in headless mode")
     parser.add_argument("--existing-course-dir", help="Exact existing archive directory for maintenance; no course or subfolder is appended")

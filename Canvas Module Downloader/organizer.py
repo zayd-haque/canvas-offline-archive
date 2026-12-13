@@ -548,9 +548,10 @@ def categorize_with_ai(file_path: str, fallback_title: str, output_dir: str,
     custom_keywords_prompt = build_custom_keywords_prompt(config, category_map)
     categories_prompt = build_categories_prompt(folders)
 
-    # Default Gemini mode: Decisions first, Flash-Lite only for uncertain files.
-    # gemini_classifier="flash-lite" restores Flash-Lite for every file.
-    if provider == "gemini" and str(config.get("gemini_classifier", "decisions")).lower() == "decisions":
+    # Opt-in (gemini_classifier="decisions"): Decisions first, Flash-Lite for
+    # uncertain files. Flash-Lite stays the default: on a real course
+    # (Dec 2026) Decisions put link pages and handouts in Lecture Slides.
+    if provider == "gemini" and str(config.get("gemini_classifier", "flash-lite")).lower() == "decisions":
         import decisions_classifier
         decision = decisions_classifier.classify(
             file_name, fallback_title, module_name, content_preview, course_context[:1500], config, folders)
