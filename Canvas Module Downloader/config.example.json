@@ -163,6 +163,7 @@
     "~/Desktop"
   ],
   "default_course_dir": "~/Desktop",
+  "reclassify_backups_kept": 1,
   "disk_hierarchy": {
     "preset": "unified",
     "lectures_folder": "{course}",

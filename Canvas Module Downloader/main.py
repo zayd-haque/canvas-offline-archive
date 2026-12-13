@@ -283,8 +283,26 @@ def reclaim_original_name(original, backup_copy):
                 return
 
 
-def run_local_reclassify(output_dir: str, course_name: str):
-    """Runs the organizer only on existing local files."""
+def prune_reclassification_backups(backup_root, current, keep):
+    """Keep the newest `keep` recovery runs, always including `current`."""
+    keep = max(1, int(keep))
+    runs = []
+    for entry in os.scandir(backup_root):
+        if (entry.name.startswith("run-") and entry.is_dir(follow_symlinks=False)
+                and os.path.realpath(entry.path) != os.path.realpath(current)):
+            runs.append((entry.stat(follow_symlinks=False).st_mtime_ns, entry.path))
+    runs.sort(reverse=True)
+    for _, path in runs[keep - 1:]:
+        shutil.rmtree(contained_path(backup_root, os.path.basename(path)))
+
+
+def run_local_reclassify(output_dir: str, course_name: str, keep_backups: int = 1):
+    """Runs the organizer only on existing local files.
+
+    Each run moves the replaced originals into .reclassification-backup;
+    only the newest `keep_backups` runs are kept (config:
+    reclassify_backups_kept).
+    """
     import shutil
     from organizer import organize
 
@@ -332,6 +350,7 @@ def run_local_reclassify(output_dir: str, course_name: str):
             recovery[relative] = os.path.relpath(saved, backup)
             atomic_json(contained_path(backup, "recovery-manifest.json"), recovery)
             reclaim_original_name(source, saved)
+    prune_reclassification_backups(os.path.dirname(backup), backup, keep_backups)
     # Publish the final inventory after original paths have moved to recovery storage.
     from canvas_blueprint import CourseBlueprint
     blueprint_path = contained_path(output_dir, "canvas_course.json")
@@ -400,7 +419,8 @@ def run_course_pipeline(
         if action == "1":
             run_full_scrape(course_url, output_dir, course_name, selected_categories=resolved_categories, headless=headless)
         elif action == "3":
-            run_local_reclassify(output_dir, course_name)
+            run_local_reclassify(output_dir, course_name,
+                                 keep_backups=config.get("reclassify_backups_kept", 1))
         elif action == "4":
             from gradescope import sync_gradescope_course
             gs_url = gradescope_target or course_url or "https://www.gradescope.com"

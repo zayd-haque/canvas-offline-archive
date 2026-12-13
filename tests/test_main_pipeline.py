@@ -52,7 +52,7 @@ class TestMainPipeline(unittest.TestCase):
             mock_load.return_value = {"llm_provider": "rules", "default_course_dir": str(Path(td) / "wrong-default")}
             result = run_course_pipeline(course_name="archive-name", action="3", existing_course_dir=str(root), subfolder="Wrong Lectures")
             self.assertEqual(result["output_dir"], str(root.resolve()))
-            mock_reclassify.assert_called_once_with(str(root.resolve()), "archive-name")
+            mock_reclassify.assert_called_once_with(str(root.resolve()), "archive-name", keep_backups=1)
             self.assertFalse((Path(td) / "wrong-default").exists())
 
     @patch("main.run_full_scrape")
