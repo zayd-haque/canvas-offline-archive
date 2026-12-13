@@ -13,7 +13,7 @@ import json
 import time
 import base64
 from urllib.parse import urlparse
-from capturer import sanitize_filename, normalize_canvas_download_url, verify_pdf_has_text
+from capturer import goto, sanitize_filename, normalize_canvas_download_url, verify_pdf_has_text
 from safety import contained_path, validate_tree
 
 
@@ -129,7 +129,7 @@ def scrape_grades_and_feedback(page, course_url: str, course_name: str, work_dir
     print(f"\n📊 Capturing Canvas Grades & Written Feedback Snapshot: {grades_url}...")
 
     try:
-        page.goto(grades_url, wait_until="domcontentloaded")
+        goto(page, grades_url, wait_until="domcontentloaded")
         page.wait_for_selector("#grades_summary, table#grades_summary, .grade_summary", timeout=15000)
 
         # Expand all comments, rubrics, and score details strictly inside table, and hide popups/overlays
@@ -218,7 +218,7 @@ def scrape_all_discussions(page, course_url: str, temp_dir: str) -> tuple[list, 
     seen_urls = set()
 
     try:
-        page.goto(disc_url, wait_until="domcontentloaded")
+        goto(page, disc_url, wait_until="domcontentloaded")
         page.wait_for_selector(".discussion-topic, .discussion_entry, a[href*='/discussion_topics/']", timeout=12000)
 
         # Auto-scroll to trigger lazy loading of discussion topics
@@ -266,7 +266,7 @@ def scrape_all_discussions(page, course_url: str, temp_dir: str) -> tuple[list, 
             print(f"   [{idx}/{len(topics)}] Crawling Discussion: '{t_title}'")
 
             try:
-                page.goto(t_url, wait_until="domcontentloaded")
+                goto(page, t_url, wait_until="domcontentloaded")
                 time.sleep(1.5)
 
                 thread_info = page.evaluate("""() => {
@@ -390,7 +390,7 @@ def scrape_unlinked_pages(page, course_url: str, known_page_urls: set, temp_dir:
     unlinked_items = []
 
     try:
-        page.goto(pages_index_url, wait_until="domcontentloaded")
+        goto(page, pages_index_url, wait_until="domcontentloaded")
         page.wait_for_selector(".collectionViewItems, table#pages_table, a[href*='/pages/']", timeout=12000)
 
         all_pages = page.evaluate("""() => {
@@ -426,7 +426,7 @@ def scrape_unlinked_pages(page, course_url: str, known_page_urls: set, temp_dir:
             print(f"   [{idx}/{len(candidates)}] Extracting Unlinked Page: '{p_title}'")
 
             try:
-                page.goto(p_url, wait_until="domcontentloaded")
+                goto(page, p_url, wait_until="domcontentloaded")
                 time.sleep(1.5)
 
                 # Check for attachments or visual content
@@ -509,7 +509,7 @@ def scrape_quizzes_and_reviews(page, course_url: str, work_dir: str, temp_dir: s
     quiz_items = []
 
     try:
-        page.goto(quiz_url, wait_until="domcontentloaded")
+        goto(page, quiz_url, wait_until="domcontentloaded")
         page.wait_for_selector(".quiz, .ig-row, a[href*='/quizzes/']", timeout=12000)
 
         quizzes = page.evaluate("""() => {
@@ -542,7 +542,7 @@ def scrape_quizzes_and_reviews(page, course_url: str, work_dir: str, temp_dir: s
             print(f"   [{idx}/{len(quizzes)}] Inspecting Quiz: '{q_title}'")
 
             try:
-                page.goto(q_url, wait_until="domcontentloaded")
+                goto(page, q_url, wait_until="domcontentloaded")
                 time.sleep(1.5)
 
                 # 1. Check for prompt instructions and attachments
@@ -559,7 +559,9 @@ def scrape_quizzes_and_reviews(page, course_url: str, work_dir: str, temp_dir: s
                     });
 
                     // Check for past submission review links (Attempt 1, View Previous Results, etc.)
-                    const reviewAnchor = document.querySelector("a:has-text('View Previous Results'), a:has-text('Submission Details'), a[href*='/history'], a[href*='/submission_versions/'], a:has-text('Attempt')");
+                    // ':has-text' is Playwright-only; inside the page it is an invalid selector.
+                    const reviewAnchor = document.querySelector("a[href*='/history'], a[href*='/submission_versions/']") ||
+                        Array.from(document.querySelectorAll("a")).find(a => /view previous results|submission details|attempt/i.test(a.innerText || ""));
                     const reviewUrl = reviewAnchor ? (reviewAnchor.href || '') : '';
 
                     return { text, fileLinks, reviewUrl };
@@ -580,7 +582,7 @@ def scrape_quizzes_and_reviews(page, course_url: str, work_dir: str, temp_dir: s
                 review_url = quiz_details.get("reviewUrl", "")
                 if review_url:
                     print(f"      🔍 Navigating to Quiz Submission Review: {review_url}")
-                    page.goto(review_url, wait_until="domcontentloaded")
+                    goto(page, review_url, wait_until="domcontentloaded")
                     time.sleep(2)
 
                     # Capture full visual question-by-question review with answers & feedback
@@ -662,7 +664,7 @@ def audit_generic_tab(page, tab_info: dict, temp_dir: str, netloc: str, course_i
 
     print(f"\n🔍 Auditing Custom Course Tab: [{tab_name}] -> {tab_url}...")
     try:
-        page.goto(tab_url, wait_until="domcontentloaded")
+        goto(page, tab_url, wait_until="domcontentloaded")
         time.sleep(1.5)
 
         found_links = page.evaluate("""() => {

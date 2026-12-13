@@ -36,7 +36,9 @@ def choose_directory(prompt: str) -> Path | None:
             from native_windows import choose_directory as windows_choose_directory
         return windows_choose_directory(prompt)
     if sys.platform == 'darwin':
-        script = f'POSIX path of (choose folder with prompt "{prompt.replace(chr(34), chr(92) + chr(34))}")'
+        # Escape backslashes before quotes: a prompt ending in "\" must not close the string.
+        quoted = prompt.replace('\\', '\\\\').replace('"', '\\"')
+        script = f'POSIX path of (choose folder with prompt "{quoted}")'
         result = subprocess.run(['osascript', '-e', script], capture_output=True, text=True, timeout=120)
         if result.returncode != 0:
             error = result.stderr.lower()

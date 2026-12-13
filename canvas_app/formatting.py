@@ -1064,8 +1064,10 @@ def calculate_grade_summary(assignments: list) -> dict:
         if g not in groups:
             groups[g] = {"score": 0.0, "possible": 0.0}
 
-        pts = _finite_grade(a.get("points"))
+        graded = a.get("score") not in (None, "", "-")
         sc = _finite_grade(a.get("score"))
+        # Like Canvas' current grade, ungraded work does not count against the total.
+        pts = _finite_grade(a.get("points")) if graded else 0.0
         groups[g]["possible"] = _add_grade(groups[g]["possible"], pts)
         groups[g]["score"] = _add_grade(groups[g]["score"], sc)
         total_possible = _add_grade(total_possible, pts)

@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright, Error as PlaywrightError
 from sleep_helper import wait_for_network_resume, check_internet_connection
 
-from capturer import sanitize_filename, print_page_to_pdf_with_fallback, normalize_canvas_download_url, verify_pdf_has_text
+from capturer import goto, sanitize_filename, print_page_to_pdf_with_fallback, normalize_canvas_download_url, verify_pdf_has_text
 from comprehensive_crawlers import (
     discover_course_tabs,
     scrape_grades_and_feedback,
@@ -43,7 +43,7 @@ def scrape_syllabus(page, course_url: str, temp_dir: str, blueprint=None) -> lis
 
     print(f"\n📖 Checking for Syllabus page...")
     try:
-        page.goto(syllabus_url, wait_until="domcontentloaded")
+        goto(page, syllabus_url, wait_until="domcontentloaded")
         time.sleep(2)
 
         # 1. Check for official syllabus PDF or doc attachments on the page
@@ -425,7 +425,7 @@ def scrape_all_announcements(page, course_url: str, temp_dir: str) -> tuple:
     downloadable_attachments = []
 
     try:
-        page.goto(announcements_url, wait_until="domcontentloaded")
+        goto(page, announcements_url, wait_until="domcontentloaded")
         time.sleep(2)
 
         # Check if Announcements tab is disabled or unauthorized
@@ -484,7 +484,7 @@ def scrape_all_announcements(page, course_url: str, temp_dir: str) -> tuple:
             print(f"   [{idx}/{len(announcement_links)}] Reading announcement: '{clean_title}' (ID: {topic_id})")
 
             try:
-                page.goto(ann_url, wait_until="domcontentloaded")
+                goto(page, ann_url, wait_until="domcontentloaded")
                 time.sleep(1)
 
                 # Extract accurate post date
@@ -675,7 +675,7 @@ def scrape_all_assignments(page, course_url: str, temp_dir: str) -> tuple[list, 
     seen_att_urls = set()
 
     try:
-        page.goto(assignments_url, wait_until="domcontentloaded")
+        goto(page, assignments_url, wait_until="domcontentloaded")
         time.sleep(2)
 
         # Check if Assignments tab is hidden or unauthorized
@@ -713,11 +713,27 @@ def scrape_all_assignments(page, course_url: str, temp_dir: str) -> tuple[list, 
                     if (ptsElem) pointsInfo = ptsElem.innerText.trim();
                 }
 
+                // Students see "9/10 pts" (or "-/10 pts" before grading) in each row.
+                let score = null;
+                const scoreElem = row ? row.querySelector(".score-display") : null;
+                if (scoreElem) {
+                    const m = scoreElem.innerText.replace(/,/g, "").match(/(-|[\\d.]+)\\s*\\/\\s*([\\d.]+)/);
+                    if (m) {
+                        if (m[1] !== "-") score = parseFloat(m[1]);
+                        if (!pointsInfo) pointsInfo = m[2];
+                    }
+                }
+                const groupElem = a.closest(".assignment_group");
+                const groupHeader = groupElem ? groupElem.querySelector(".ig-header-title, .ig-header h2") : null;
+                const group = groupHeader ? groupHeader.innerText.trim() : "";
+
                 items.push({
                     title: text || "Assignment",
                     url: href,
                     due: dueInfo,
-                    points: pointsInfo
+                    points: pointsInfo,
+                    score: score,
+                    group: group
                 });
             }
             return items;
@@ -736,11 +752,10 @@ def scrape_all_assignments(page, course_url: str, temp_dir: str) -> tuple[list, 
                 continue
 
             print(f"   [{idx}/{len(raw_assignments)}] Inspecting assignment: '{assign_title}'")
-            if not check_internet_connection():
-                wait_for_network_resume()
+            wait_for_network_resume(assign_url)
 
             try:
-                page.goto(assign_url, wait_until="domcontentloaded")
+                goto(page, assign_url, wait_until="domcontentloaded")
                 time.sleep(1.5)
 
                 # Extract title, points, due date, submission details from assignment detail page
@@ -749,13 +764,24 @@ def scrape_all_assignments(page, course_url: str, temp_dir: str) -> tuple[list, 
                     const title = titleElem ? titleElem.innerText.trim() : "";
 
                     const dueElem = document.querySelector(".data_due_at, .assignment-due-date, [data-testid='assignment-due-date']");
-                    const due = dueElem ? dueElem.innerText.trim() : "";
+                    let due = dueElem ? dueElem.innerText.trim() : "";
 
                     const ptsElem = document.querySelector(".points_possible, .assignment-points, [data-testid='assignment-points']");
-                    const points = ptsElem ? ptsElem.innerText.trim() : "";
+                    let points = ptsElem ? ptsElem.innerText.trim() : "";
 
                     const subTypesElem = document.querySelector(".submission_types, .assignment-submission-types");
-                    const subTypes = subTypesElem ? subTypesElem.innerText.trim() : "";
+                    let subTypes = subTypesElem ? subTypesElem.innerText.trim() : "";
+
+                    // Students see these as label/value rows instead of the classes above.
+                    const overview = {};
+                    document.querySelectorAll("ul.student-assignment-overview > li").forEach(li => {
+                        const label = li.querySelector(".title");
+                        const value = li.querySelector(".value");
+                        if (label && value) overview[label.innerText.trim().toLowerCase()] = value.innerText.trim();
+                    });
+                    if (!due && overview["due"]) due = overview["due"];
+                    if (!points && overview["points"]) points = overview["points"];
+                    if (!subTypes && overview["submitting"]) subTypes = overview["submitting"];
 
                     // Extract detailed assignment dates (Available from, Until, Due)
                     const datesTable = document.querySelector(".assignment_dates, .dates, table.table-striped");
@@ -815,12 +841,16 @@ def scrape_all_assignments(page, course_url: str, temp_dir: str) -> tuple[list, 
 
                 # Check if assignment links to Gradescope LTI
                 gs_info = page.evaluate("""() => {
-                    const frames = Array.from(document.querySelectorAll("iframe"));
+                    // Only the assignment itself counts: the course navigation's own
+                    // "Gradescope" tab is on every page and is not evidence.
+                    const scope = document.querySelector("#assignment_show, #content") || document.body;
+                    const outsideNav = el => !el.closest("#section-tabs, #left-side, nav, header, #header");
+                    const frames = Array.from(scope.querySelectorAll("iframe")).filter(outsideNav);
                     for (const f of frames) {
                         const src = f.src || f.getAttribute("src") || "";
                         if (src.includes("gradescope.com")) return src;
                     }
-                    const ltiLinks = Array.from(document.querySelectorAll("a[href*='gradescope.com'], a[href*='external_tools']"));
+                    const ltiLinks = Array.from(scope.querySelectorAll("a[href*='gradescope.com'], a[href*='external_tools']")).filter(outsideNav);
                     for (const a of ltiLinks) {
                         if (a.href.includes("gradescope.com") || (a.innerText && a.innerText.toLowerCase().includes("gradescope"))) {
                             return a.href;
@@ -830,7 +860,10 @@ def scrape_all_assignments(page, course_url: str, temp_dir: str) -> tuple[list, 
                 }""")
                 if gs_info:
                     print(f"      🎓 Detected Gradescope LTI tool: {gs_info[:80]}...")
-                    gs_course_match = re.search(r'courses/(\d+)', gs_info)
+                    # A Canvas external_tools URL carries the *Canvas* course id; only a
+                    # gradescope.com URL identifies the Gradescope course.
+                    gs_host = (urlparse(gs_info).hostname or "").lower()
+                    gs_course_match = re.search(r'courses/(\d+)', gs_info) if gs_host.endswith("gradescope.com") else None
                     if gs_course_match:
                         gs_json_path = os.path.join(temp_dir, ".gradescope_info.json")
                         with open(gs_json_path, "w", encoding="utf-8") as f:
@@ -899,7 +932,9 @@ def scrape_all_assignments(page, course_url: str, temp_dir: str) -> tuple[list, 
                 # Check for native Canvas student submission link (Submission Details)
                 try:
                     sub_href = page.evaluate("""() => {
-                        const link = document.querySelector("a.submission_details_link, a[href*='/submissions/'], a:has-text('Submission Details')");
+                        // ':has-text' is Playwright-only; inside the page it is an invalid selector.
+                        const link = document.querySelector("a.submission_details_link, a[href*='/submissions/']") ||
+                            Array.from(document.querySelectorAll("a")).find(a => (a.innerText || "").trim().toLowerCase().includes("submission details"));
                         return link ? (link.href || '') : '';
                     }""")
                     if sub_href and sub_href.startswith("http") and "/submissions/" in sub_href:
@@ -978,6 +1013,12 @@ def scrape_all_assignments(page, course_url: str, temp_dir: str) -> tuple[list, 
                     "is_gradescope": is_gradescope,
                     "gradescope_url": gradescope_url
                 })
+                if assign.get("score") is not None:
+                    assignments_data[-1]["score"] = assign["score"]
+                    if assignments_data[-1]["submission_status"] in ("", "unsubmitted"):
+                        assignments_data[-1]["submission_status"] = "graded"
+                if assign.get("group"):
+                    assignments_data[-1]["group"] = assign["group"]
 
             except Exception as e:
                 print(f"      ⚠️ Could not read assignment '{assign_title}': {e}")
@@ -1006,7 +1047,7 @@ def check_files_repository(page, course_url: str, known_urls: set) -> list:
 
     unlinked_items = []
     try:
-        page.goto(files_url, wait_until="domcontentloaded")
+        goto(page, files_url, wait_until="domcontentloaded")
         time.sleep(2)
 
         # Check if Files tab is disabled or unauthorized
@@ -1073,7 +1114,7 @@ def check_files_repository(page, course_url: str, known_urls: set) -> list:
             for sf in subfolders:
                 try:
                     print(f"   📁 Crawling Files subfolder: '{sf['name']}'...")
-                    page.goto(sf["url"], wait_until="domcontentloaded")
+                    goto(page, sf["url"], wait_until="domcontentloaded")
                     time.sleep(1)
                     sf_files = page.evaluate("""() => {
                         const links = Array.from(document.querySelectorAll("a[href*='/files/'], .ef-name-col__link, [data-testid='file-name']"));
@@ -1126,7 +1167,7 @@ def navigate_to_modules(page, course_url: str):
         if course_match:
             modules_url = f"{parsed.scheme}://{parsed.netloc}{course_match.group(1)}/modules"
             print(f"   🔍 Direct navigation to: {modules_url}")
-            page.goto(modules_url, wait_until="domcontentloaded")
+            goto(page, modules_url, wait_until="domcontentloaded")
             time.sleep(2)
 
 
@@ -1192,8 +1233,11 @@ def scrape_module_links(page, temp_dir: str = None) -> list:
                         const href = a.getAttribute("href") || "";
                         if (!href || !title) continue;
 
-                        const isExternal = (href.startsWith("http://") || href.startsWith("https://")) && !href.includes("/courses/");
-                        const isCanvasTool = href.includes("/external_tools/");
+                        // Canvas links external items through /courses/:id/modules/items/:id;
+                        // the item's class is what identifies them.
+                        const isExternal = ((href.startsWith("http://") || href.startsWith("https://")) && !href.includes("/courses/"))
+                            || el.classList.contains("external_url");
+                        const isCanvasTool = href.includes("/external_tools/") || el.classList.contains("context_external_tool");
                         const isValidInternal = validKeys.some(k => href.includes(k));
                         if (!isValidInternal && !isExternal && !isCanvasTool) continue;
 
@@ -1297,6 +1341,10 @@ def process_text_only_pages(page, module_links: list, temp_dir: str) -> list:
         item_url = item_info["url"]
         mod_name = item_info.get("module_name", "General Materials")
         
+        # External links and LTI tools are cataloged, never crawled with the Canvas session.
+        if item_info.get("is_external"):
+            continue
+
         # Direct file download links don't need page visits
         if "/files/" in item_url and "/download" in item_url:
             downloadable_items.append(item_info)
@@ -1304,11 +1352,10 @@ def process_text_only_pages(page, module_links: list, temp_dir: str) -> list:
         
         print(f"   [{index}/{len(module_links)}] Checking: '{item_title}' (Module: '{mod_name}')")
         
-        if not check_internet_connection():
-            wait_for_network_resume()
-            
+        wait_for_network_resume(item_url)
+
         try:
-            page.goto(item_url, wait_until="domcontentloaded")
+            goto(page, item_url, wait_until="domcontentloaded")
             time.sleep(1)
             
             # Look for downloadable file links on the page in a single evaluate call
@@ -1454,9 +1501,9 @@ def launch(course_url: str, output_dir: str, course_name: str = "", headless: bo
         # Open Canvas and wait for login if session is expired
         print(f"\n🌐 Opening Canvas: {course_url}")
         try:
-            page.goto(course_url, wait_until="networkidle")
+            goto(page, course_url, wait_until="networkidle")
         except Exception:
-            page.goto(course_url, wait_until="domcontentloaded")
+            goto(page, course_url, wait_until="domcontentloaded")
         
         # If headless and login is required, switch to headed
         login_needed = _login_required(page)
@@ -1471,7 +1518,7 @@ def launch(course_url: str, output_dir: str, course_name: str = "", headless: bo
             )
             page = context.pages[0] if context.pages else context.new_page()
             try:
-                page.goto(course_url, wait_until="domcontentloaded")
+                goto(page, course_url, wait_until="domcontentloaded")
             except Exception:
                 pass
             check_and_prompt_login(page, course_url=course_url)
@@ -1637,10 +1684,15 @@ def launch(course_url: str, output_dir: str, course_name: str = "", headless: bo
                 if should_crawl("gradescope"):
                     try:
                         gs_info = {"url": tab["url"], "course_id": None}
-                        match = re.search(r'/courses/(\d+)', tab["url"])
+                        tab_host = (urlparse(tab["url"]).hostname or "").lower()
+                        match = re.search(r'/courses/(\d+)', tab["url"]) if tab_host.endswith("gradescope.com") else None
                         if match:
                             gs_info["course_id"] = match.group(1)
-                        with open(os.path.join(temp_dir, ".gradescope_info.json"), "w", encoding="utf-8") as f:
+                        gs_path = os.path.join(temp_dir, ".gradescope_info.json")
+                        if not match and os.path.exists(gs_path):
+                            # Keep a Gradescope course id already found on an assignment page.
+                            continue
+                        with open(gs_path, "w", encoding="utf-8") as f:
                             json.dump(gs_info, f, indent=2)
                     except Exception:
                         pass

@@ -57,7 +57,12 @@ def main():
     # never receive this launch's bootstrap attempt.
     import server
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
-        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if os.name == 'nt':
+            # On Windows SO_REUSEADDR lets a second server bind the same port;
+            # exclusive use makes a running instance detectable instead.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             listener.bind(("127.0.0.1", 8000))
         except OSError:

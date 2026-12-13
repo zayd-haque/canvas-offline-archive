@@ -56,11 +56,12 @@ function getCourseTermScore(termStr) {
 // Formats folder path without system user prefixes (e.g. /Users/john/Desktop/Course -> Desktop/Course)
 function formatCourseCardPath(rawPath, fallbackName) {
   if (!rawPath) return fallbackName || "";
-  let p = String(rawPath).trim();
+  let p = String(rawPath).trim().replace(/\\/g, "/");
   if (p.startsWith("~/")) {
     p = p.substring(2);
   } else {
-    p = p.replace(/^\/(?:Users|home)\/[^/]+\/?/i, "");
+    // macOS /Users/<name>, Linux /home/<name>, Windows C:/Users/<name>
+    p = p.replace(/^(?:[A-Za-z]:)?\/(?:Users|home)\/[^/]+\/?/i, "");
   }
   p = p.replace(/^\/+/, "");
   return p || fallbackName || "";

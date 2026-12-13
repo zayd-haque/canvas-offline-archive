@@ -19,8 +19,9 @@ def parse_datetime_to_iso(date_str: str) -> Optional[str]:
     """Parses various date/time formats from Canvas into ISO 8601 strings."""
     if not date_str or date_str.lower() in ("not specified", "n/a", "none"):
         return None
-    cleaned = date_str.strip()
-    
+    cleaned = re.sub(r'^(?:due|available(?: from)?|until)\s*:?\s+', '', date_str.strip(), flags=re.I)
+    cleaned = re.sub(r'\s+', ' ', cleaned)
+
     current_year = datetime.now().year
     # Try formats with year
     for fmt in [
@@ -30,6 +31,8 @@ def parse_datetime_to_iso(date_str: str) -> Optional[str]:
         "%Y-%m-%d",
         "%b %d, %Y at %I:%M%p",
         "%b %d, %Y at %I:%M %p",
+        "%b %d, %Y at %I%p",
+        "%B %d, %Y at %I%p",
         "%B %d, %Y at %I:%M%p",
         "%B %d, %Y at %I:%M %p",
         "%B %d, %Y",
@@ -50,6 +53,9 @@ def parse_datetime_to_iso(date_str: str) -> Optional[str]:
         "%Y %b %d at %I:%M %p",
         "%Y %B %d at %I:%M%p",
         "%Y %B %d at %I:%M %p",
+        # Canvas omits the year for dates in the current year and the minutes on the hour.
+        "%Y %b %d at %I%p",
+        "%Y %B %d at %I%p",
         "%Y %b %d",
         "%Y %B %d",
     ]:
@@ -171,15 +177,17 @@ class CourseBlueprint:
                 "id": a.get("id") or f"assign_{len(events)}",
                 "type": "assignment",
                 "title": a.get("title", "Untitled Assignment"),
-                "date_assigned": a.get("available_from") or a.get("date_assigned") or a.get("created_at"),
-                "date_due": a.get("due_date") or a.get("due"),
-                "date_until": a.get("until"),
+                # Normalized so the app can sort and compute upcoming/missing; Canvas
+                # renders display text such as "Oct 3 at 11:59pm".
+                "date_assigned": parse_datetime_to_iso(a.get("available_from") or a.get("date_assigned") or a.get("created_at") or ""),
+                "date_due": parse_datetime_to_iso(a.get("due_date") or a.get("due") or ""),
+                "date_until": parse_datetime_to_iso(a.get("until") or ""),
                 "points": a.get("points"),
                 "group": a.get("group", "Assignments"),
                 "submission_status": a.get("submission_status", "unsubmitted"),
                 "submitted_at": a.get("submitted_at"),
                 "score": a.get("score"),
-                "details": a.get("description", "")[:500],
+                "details": (a.get("description") or a.get("body") or "")[:500],
                 "local_file": a.get("local_file") or self.file_path_map.get(a.get("title")),
                 "url": a.get("url")
             })
@@ -205,8 +213,8 @@ class CourseBlueprint:
                 "id": q.get("id") or f"quiz_{len(events)}",
                 "type": "quiz",
                 "title": q.get("title", "Course Quiz"),
-                "date_assigned": q.get("available_from"),
-                "date_due": q.get("due_date") or q.get("due"),
+                "date_assigned": parse_datetime_to_iso(q.get("available_from") or ""),
+                "date_due": parse_datetime_to_iso(q.get("due_date") or q.get("due") or ""),
                 "points": q.get("points"),
                 "submission_status": q.get("submission_status", "unsubmitted"),
                 "details": q.get("details", "")[:500],
@@ -656,8 +664,12 @@ class CourseBlueprint:
             # Reconnect sentence fragments ONLY when broken by deleted button chrome (not across sentences or list items)
             cleaned_body = re.sub(r'(?<=[A-Za-z0-9,\'’])\n[ \t]+(from|to|in|of|on|at|with|as|\.)\b', r' \1', cleaned_body)
             # Universal attachment download deduplication (handles smart quotes, spaces, etc.)
-            cleaned_body = re.sub(
-                r'([A-Za-z0-9_\s.\'’\u2019\u2018-]+\.(?:pdf|docx?|pptx?|xlsx?|txt|zip|png|jpe?g))\s*(?:Actions\s+)?(?:Preview|Download)(?:\s+Alternative\s+formats)?(?:\s+\1)?',
+            # The pattern is quadratic on long text; it can only match near "Preview"/"Download".
+            has_file_chrome = re.search(r'preview|download', cleaned_body, re.IGNORECASE) is not None
+            cleaned_body = cleaned_body if not has_file_chrome else re.sub(
+                # The lookbehind starts attempts only at the beginning of a run of name
+                # characters (where the leftmost match always starts), keeping it linear.
+                r'(?<![A-Za-z0-9_\s.\'’\u2019\u2018-])([A-Za-z0-9_\s.\'’\u2019\u2018-]+\.(?:pdf|docx?|pptx?|xlsx?|txt|zip|png|jpe?g))\s*(?:Actions\s+)?(?:Preview|Download)(?:\s+Alternative\s+formats)?(?:\s+\1)?',
                 r'\1',
                 cleaned_body,
                 flags=re.IGNORECASE
@@ -743,6 +755,19 @@ class CourseBlueprint:
                 disk_files_stems[stem.lower()] = (fname, rpath)
                 disk_files_stems_norm[norm_key(stem)] = (fname, rpath)
 
+        # Compile each filename pattern once for all announcements. Compiling per
+        # announcement overflowed re's cache and made large courses take minutes.
+        filename_patterns = []
+        for cand_norm in sorted(disk_files_by_norm.keys(), key=len, reverse=True):
+            if len(cand_norm) < 5:
+                continue
+            parts = cand_norm.split()
+            if not parts:
+                continue
+            pat = r'[\s_\'’\u2018\u2019\-]+'.join(map(re.escape, parts))
+            pattern = re.compile(rf'(\[[^\]]*\]\([^)]*\)|<[^>]*>)|(?:\b({pat})\b)', re.IGNORECASE)
+            filename_patterns.append((parts[0], pattern) + disk_files_by_norm[cand_norm])
+
         for ann in self.announcements:
             title = ann.get("title", "")
             title_lower = title.lower().strip()
@@ -821,15 +846,11 @@ class CourseBlueprint:
 
             # 4. Body text filename scanner & pre-linker
             # Skips existing markdown links or HTML tags to prevent nested brackets or corrupted URLs
-            for cand_norm in sorted(disk_files_by_norm.keys(), key=len, reverse=True):
-                if len(cand_norm) < 5:
+            body_lower = body.lower()
+            for first_token, pattern, real_fname, rpath in filename_patterns:
+                # A filename can only match if its first word occurs in the text.
+                if first_token not in body_lower:
                     continue
-                parts = cand_norm.split()
-                if not parts:
-                    continue
-                pat = r'[\s_\'’\u2018\u2019\-]+'.join(map(re.escape, parts))
-                pattern = rf'(\[[^\]]*\]\([^)]*\)|<[^>]*>)|(?:\b({pat})\b)'
-                real_fname, rpath = disk_files_by_norm[cand_norm]
 
                 def repl_cand(m, rf=real_fname, rp=rpath):
                     if m.group(1):
@@ -837,7 +858,10 @@ class CourseBlueprint:
                     matched_files[rf] = (rf, rp)
                     return f"[{m.group(2)}]({rp})"
 
-                body = re.sub(pattern, repl_cand, body, flags=re.IGNORECASE)
+                new_body = pattern.sub(repl_cand, body)
+                if new_body != body:
+                    body = new_body
+                    body_lower = body.lower()
 
             ann["body"] = body
 

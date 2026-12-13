@@ -60,6 +60,19 @@ class TestLauncherAPI(unittest.TestCase):
         # Clear jobs before each test
         server._launcher_jobs.clear()
         server._TEST_LAUNCHER_RUNNER = None
+        # Completed jobs enroll destinations and save settings: never let a
+        # test write the developer's real config.json or credentials.
+        config_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(config_dir.cleanup)
+        config_path = Path(config_dir.name) / "config.json"
+        example = Path(server._GEMINI_CONFIG_PATH).with_name("config.example.json")
+        config_path.write_text(example.read_text(encoding="utf-8"), encoding="utf-8")
+        for name, value in (("_GEMINI_CONFIG_PATH", config_path),
+                            ("_SECRETS_DIR", Path(config_dir.name) / ".secrets"),
+                            ("_SECRETS_PATH", Path(config_dir.name) / ".secrets" / "credentials.json")):
+            patcher = patch.object(server, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def tearDown(self):
         server._launcher_jobs.clear()

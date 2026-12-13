@@ -15,6 +15,26 @@ except ImportError:
     pypdf = None
 
 
+def goto(page, url, **kwargs):
+    """page.goto that recovers when an earlier, failed navigation lands late.
+
+    A navigation that errors (an unreachable link, a download, a redirect to a
+    blocked site) can still commit afterwards. Without settling it, every later
+    goto is "interrupted by another navigation" and the rest of the crawl is
+    silently skipped.
+    """
+    try:
+        return page.goto(url, **kwargs)
+    except Exception as exc:
+        if "interrupted by another navigation" not in str(exc):
+            raise
+        try:
+            page.wait_for_load_state("domcontentloaded", timeout=10000)
+        except Exception:
+            pass
+        return page.goto(url, **kwargs)
+
+
 def sanitize_filename(name: str) -> str:
     """Remove characters and device names unsafe on macOS or Windows."""
     name = unquote(name)
