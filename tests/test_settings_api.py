@@ -271,6 +271,56 @@ class OllamaAndCacheSettingsTests(unittest.TestCase):
             self.assertFalse(data.get("running"))
             self.assertEqual(data.get("installed_models"), [])
 
+    def test_ollama_status_lists_any_downloaded_model_with_details(self):
+        mock_payload = json.dumps({"models": [
+            {"name": "nomic-embed-text:latest", "size": 274302450,
+             "details": {"family": "nomic-bert", "families": ["nomic-bert"], "parameter_size": "137M"}},
+            {"name": "gemma3:4b", "size": 3338801804,
+             "details": {"family": "gemma3", "parameter_size": "4.3B", "quantization_level": "Q4_K_M"}},
+            {"name": "hf.co/org/repo:Q4_K_M", "size": 100},
+            {"model": "", "name": ""},
+            "not-a-model",
+        ]}).encode("utf-8")
+        class MockResponse:
+            status = 200
+            def read(self):
+                return mock_payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+
+        with patch("urllib.request.urlopen", return_value=MockResponse()):
+            status, _, body = asyncio.run(asgi_request("/api/settings/ollama-status", method="GET"))
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(data["running"])
+        # Chat models keep Ollama's order; embedding-only models move to the end.
+        self.assertEqual(data["installed_models"], ["gemma3:4b", "hf.co/org/repo:Q4_K_M", "nomic-embed-text:latest"])
+        gemma = data["models"][0]
+        self.assertEqual(gemma["parameter_size"], "4.3B")
+        self.assertEqual(gemma["quantization"], "Q4_K_M")
+        self.assertEqual(gemma["size_bytes"], 3338801804)
+        self.assertFalse(gemma["embedding_only"])
+        self.assertTrue(data["models"][2]["embedding_only"])
+
+    def test_ollama_status_running_with_no_models(self):
+        class MockResponse:
+            status = 200
+            def read(self):
+                return b'{"models": []}'
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+
+        with patch("urllib.request.urlopen", return_value=MockResponse()):
+            status, _, body = asyncio.run(asgi_request("/api/settings/ollama-status", method="GET"))
+        data = json.loads(body)
+        self.assertTrue(data["running"])
+        self.assertEqual(data["installed_models"], [])
+        self.assertEqual(data["models"], [])
+
     def test_cache_status_and_clear_lifecycle(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = Path(temp_dir)

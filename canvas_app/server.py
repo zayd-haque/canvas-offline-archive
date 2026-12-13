@@ -977,6 +977,28 @@ async def update_gemini_key(request: Request):
     return await asyncio.to_thread(_store_gemini_key, key)
 
 
+def _ollama_model_entry(raw):
+    """Summarise one /api/tags entry for the model picker."""
+    if not isinstance(raw, dict):
+        return None
+    name = raw.get("name") or raw.get("model")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    details = raw.get("details") if isinstance(raw.get("details"), dict) else {}
+    families = details.get("families") if isinstance(details.get("families"), list) else []
+    family_text = " ".join(str(f) for f in [details.get("family"), *families] if f).lower()
+    size = raw.get("size")
+    return {
+        "name": name.strip(),
+        "size_bytes": size if isinstance(size, int) and size >= 0 else None,
+        "parameter_size": str(details.get("parameter_size") or "")[:32],
+        "family": str(details.get("family") or "")[:64],
+        "quantization": str(details.get("quantization_level") or "")[:32],
+        # Embedding-only models cannot answer classification prompts.
+        "embedding_only": "bert" in family_text or "embed" in name.lower(),
+    }
+
+
 def _probe_ollama():
     import urllib.request
     for url in ("http://localhost:11434/api/tags", "http://127.0.0.1:11434/api/tags"):
@@ -985,11 +1007,17 @@ def _probe_ollama():
             with urllib.request.urlopen(req, timeout=1.5) as response:
                 if response.status == 200:
                     data = json.loads(response.read().decode("utf-8"))
-                    models = [m.get("name") for m in data.get("models", []) if m.get("name")]
-                    return {"running": True, "installed_models": models}
+                    raw_models = data.get("models", []) if isinstance(data, dict) else []
+                    entries = [e for e in (_ollama_model_entry(m) for m in raw_models or []) if e]
+                    entries.sort(key=lambda e: e["embedding_only"])  # stable: keeps Ollama's order
+                    return {
+                        "running": True,
+                        "installed_models": [e["name"] for e in entries],
+                        "models": entries,
+                    }
         except Exception:
             continue
-    return {"running": False, "installed_models": []}
+    return {"running": False, "installed_models": [], "models": []}
 
 
 @app.get("/api/settings/ollama-status")
@@ -1657,7 +1685,8 @@ class LauncherStartRequest(BaseModel):
     course_name: str = Field(max_length=240)
     ai_provider: Literal["gemini", "ollama", "rules"] = "gemini"
     gemini_tier: Optional[str] = None
-    ollama_model: Optional[str] = Field(default="qwen2.5:7b", max_length=200)
+    # Any installed Ollama model name, e.g. "qwen2.5:7b" or "hf.co/org/repo:Q4_K_M".
+    ollama_model: Optional[str] = Field(default="qwen2.5:7b", max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$")
     headless: bool = True
     categories: List[str] = Field(default_factory=list)
     gradescope_url: Optional[str] = Field(default="", max_length=4096)

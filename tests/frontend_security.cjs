@@ -16,12 +16,35 @@ const ctx = vm.createContext({console, URL, Set, Map, Date, Number, JSON, Math, 
   loadCourseList(){ctx.courseListRefreshes=(ctx.courseListRefreshes || 0)+1;},openPreviewModal(){},openFileInSystem(){},window:{}, localStorage:{getItem(){return null},setItem(){}}, Icons:new Proxy({}, {get(){return ''}}),
   setTimeout,clearTimeout, fetch: async()=>({ok:false,status:403})});
 const run = code => vm.runInContext(code,ctx);
-for(const file of ['00_core.js','05_assignments.js','08_timeline.js','11_settings.js','14_launcher.js','15_rescan.js']) {
+for(const file of ['00_core.js','05_assignments.js','08_timeline.js','11_settings.js','14_launcher.js','15_rescan.js','18_ollama_models.js']) {
   run(fs.readFileSync(path.join(__dirname,'../canvas_app/static/js/src',file),'utf8'));
 }
 run(`state.courseData={assignments:[{title:'Test',due:'<img src=x onerror=alert(1)>',points:'<img src=x onerror=alert(1)>'}]}; renderAssignmentsTab();`);
 assert(!element('view-canvas-container').innerHTML.includes('<img'));
 assert(element('view-canvas-container').innerHTML.includes('&lt;img'));
+// Ollama picker: lists whatever is installed, escapes names, never invents models.
+run(`ollamaModelState.status='ready'; ollamaModelState.models=[
+  {name:'gemma3:4b',parameter_size:'4.3B',size_bytes:3338801804},
+  {name:'qwen2.5:3b'},
+  {name:'llama3.2:latest'},
+  {name:'nomic-embed-text:latest',embedding_only:true}];`);
+assert.equal(run(`chooseOllamaModel('llama3.2')`),'llama3.2:latest');
+assert.equal(run(`chooseOllamaModel('mistral')`),'qwen2.5:3b');
+const pickerState = run(`({ollamaModel:'mistral',aiProvider:'ollama'})`);
+const pickerHtml = run('ollamaModelPickerHtml')('launcher', pickerState);
+assert.equal(pickerState.ollamaModel,'qwen2.5:3b');
+assert(pickerHtml.includes('gemma3:4b (4.3B · 3.3 GB)'));
+assert(/<option value="nomic-embed-text:latest" disabled>/.test(pickerHtml));
+run(`ollamaModelState.models=[{name:'"><img src=x onerror=alert(1)>'}];`);
+assert(!run(`ollamaModelOptionsHtml('x').html`).includes('<img'));
+run(`ollamaModelState.models=[];`);
+assert(run(`ollamaModelPickerHtml('rescan',{ollamaModel:'qwen2.5:7b'})`).includes('No models downloaded yet'));
+assert(run(`ollamaModelPickerHtml('rescan',{ollamaModel:'qwen2.5:7b'})`).includes(' disabled>'));
+run(`ollamaModelState.status='offline';`);
+assert(run(`ollamaModelHintHtml()`).includes("isn't running"));
+assert.equal(run(`isValidOllamaModelName('hf.co/org/repo:Q4_K_M')`),true);
+assert.equal(run(`isValidOllamaModelName('--help')`),false);
+run(`ollamaModelState.status='unknown';`);
 for (const bad of ['javascript:alert(1)','data:text/html,test','file:///tmp/test']) {
   assert.equal(run(`safeExternalUrl(${JSON.stringify(bad)})`),'#');
 }
