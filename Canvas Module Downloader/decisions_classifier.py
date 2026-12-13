@@ -1,5 +1,5 @@
 # decisions_classifier.py
-# Hybrid Gemini classification: gemini-decision-1 answers closed-set questions,
+# Default Gemini classification: gemini-decision-1 answers closed-set questions,
 # code applies the exact checks, and uncertain files go to Gemini Flash-Lite.
 """Classify one document with the Gemini Decisions API.
 
@@ -15,7 +15,9 @@ import re
 from keyword_classifier import folder_for_role, normalize
 from llm_client import query_gemini_decisions
 
-DEFAULT_CONFIDENCE_THRESHOLD = 0.75
+# Chosen from the Dec 2026 benchmark sweep (tools/benchmark_gemini_decisions.py):
+# 0.6 scored best overall, and 0.6-0.85 tied on the held-out split.
+DEFAULT_CONFIDENCE_THRESHOLD = 0.6
 
 # Purpose descriptions mirror the checklist the Flash-Lite and Ollama prompts use.
 ROLES = {

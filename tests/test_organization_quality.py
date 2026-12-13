@@ -178,7 +178,7 @@ class OllamaClassificationPayloadTests(unittest.TestCase):
                     patch.object(organizer, 'categorize_by_keywords', side_effect=AssertionError('Keyword fallback forbidden')) as legacy:
                 with self.assertRaisesRegex(llm_client.ProviderError, 'No fallback was attempted'):
                     organizer.categorize_with_ai('/nonexistent/document.pdf', '', '/nonexistent',
-                                                {'llm_provider': 'gemini', 'disk_hierarchy': {'custom_folders': [
+                                                {'llm_provider': 'gemini', 'gemini_classifier': 'flash-lite', 'disk_hierarchy': {'custom_folders': [
                                                     {'name': 'Reading Room', 'types': ['lectures'], 'parent': 'study_materials'},
                                                     {'name': 'Loose Leaves', 'types': ['other'], 'parent': 'study_materials'}]}},
                                                 'SYNTHETIC', [], '',

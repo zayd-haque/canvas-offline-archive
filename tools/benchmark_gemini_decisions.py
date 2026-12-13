@@ -40,7 +40,7 @@ def rows():
 
 
 def flash_lite(row, model):
-    config = {'llm_provider': 'gemini', 'gemini_tier': 'paid', **row['config']}
+    config = {'llm_provider': 'gemini', 'gemini_classifier': 'flash-lite', 'gemini_tier': 'paid', **row['config']}
     if model:
         config['gemini_model'] = model
     with contextlib.redirect_stdout(io.StringIO()):

@@ -550,7 +550,7 @@ def query_gemini_decisions(input_text: str, questions: dict, config: dict, timeo
                 reason = 'HTTP 200 without an answer for every question'
             else:
                 hints = {400: 'request rejected (limits or safety filter)', 401: 'authentication failed',
-                         403: 'permission denied', 404: 'Decisions API not available for this key',
+                         403: 'permission denied', 404: 'Decisions API not available for this key; set gemini_classifier to flash-lite or use --gemini-classifier flash-lite',
                          429: 'quota/rate limit', 500: 'server error', 503: 'service unavailable'}
                 reason = f'HTTP {status}: {hints.get(status, "request rejected")}'
                 data = {}

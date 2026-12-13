@@ -127,6 +127,7 @@ class TestCustomFoldersOrganizer(unittest.TestCase):
         ]
         config = {
             "llm_provider": "gemini",
+            "gemini_classifier": "flash-lite",
             "gemini_api_key": "test_key",  # pragma: allowlist secret
             "disk_hierarchy": {"custom_folders": custom}
         }
@@ -177,6 +178,7 @@ class TestCustomFoldersOrganizer(unittest.TestCase):
         ]
         config = {
             "llm_provider": "gemini",
+            "gemini_classifier": "flash-lite",
             "gemini_api_key": "test_key",  # pragma: allowlist secret -- synthetic test credential
             "disk_hierarchy": {
                 "custom_folders": custom,

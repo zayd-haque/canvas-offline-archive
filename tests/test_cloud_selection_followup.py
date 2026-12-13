@@ -20,6 +20,7 @@ class CloudSelectionFollowupTests(unittest.TestCase):
             document.write_text('SYNTHETIC STUDENT COURSEWORK CONTENT', encoding='utf-8')
             config = {
                 'llm_provider': provider,
+                'gemini_classifier': 'flash-lite',
                 'gemini_api_key': 'dummy-test-credential',  # pragma: allowlist secret
                 '_private_reclassification': private_reclassification,
                 'ollama_model': 'synthetic-local-model',

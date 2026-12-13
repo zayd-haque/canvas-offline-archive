@@ -94,4 +94,6 @@ Please omit passwords, API keys, grades, student names, private course content, 
 
 Keyword Heuristics now uses filenames, bounded document excerpts, and folder descriptions, with custom keyword mappings for unfamiliar vocabulary. Ollama classification uses purpose-first prompts, constrained responses, and serialized inference. Gemini remains explicitly selected; provider failures do not silently switch methods. Rescan now uses the selected archive directory rather than guessing a Desktop destination.
 
+Gemini now classifies with Google's Gemini Decisions API first (`gemini-decision-1`, same API key) and sends only uncertain files to Gemini Flash-Lite. On 146 synthetic documents this scored 98.6%, against 95.2% for Flash-Lite alone (held-out split: 59/60 against 57/60). Set `"gemini_classifier": "flash-lite"` in `config.json`, or pass `--gemini-classifier flash-lite`, to use Flash-Lite for every file. Rerun the comparison with `python3 tools/benchmark_gemini_decisions.py`.
+
 Recent held-out synthetic checks reached 100% for Keyword Heuristics, 96.7% for Ollama (`qwen2.5:7b`), and 90.8% for Gemini over 40 documents in three folder layouts. These are limited synthetic results, not a guarantee for real courses; independent human-reviewed course accuracy has not been established. Review ambiguous placements.
