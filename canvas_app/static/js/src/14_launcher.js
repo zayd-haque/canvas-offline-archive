@@ -375,15 +375,7 @@ function renderLauncherView() {
                 <label class="launcher-form-label" for="launcher-ollama-model">
                   <span>Local Ollama Model</span>
                 </label>
-                <select id="launcher-ollama-model" class="launcher-form-input">
-                  <option value="qwen2.5:7b" ${launcherState.ollamaModel === "qwen2.5:7b" ? "selected" : ""}>qwen2.5:7b (Recommended for ≥16GB Apple Silicon)</option>
-                  <option value="qwen2.5:3b" ${launcherState.ollamaModel === "qwen2.5:3b" ? "selected" : ""}>qwen2.5:3b (Low-power / Whisper-quiet)</option>
-                  <option value="llama3.2" ${launcherState.ollamaModel === "llama3.2" ? "selected" : ""}>llama3.2 (Compact local model)</option>
-                  <option value="mistral" ${launcherState.ollamaModel === "mistral" ? "selected" : ""}>mistral:7b</option>
-                </select>
-                <div class="launcher-input-hint">
-                  <span>Zero-Auto-Download Protection: Will prompt before pulling any local models if not already present.</span>
-                </div>
+                ${ollamaModelPickerHtml("launcher", launcherState)}
               </div>
             ` : ""}
             </div>
@@ -757,6 +749,9 @@ function wireLauncherEventListeners() {
       launcherState.ollamaModel = e.target.value;
     });
   }
+  if (typeof attachOllamaModelPicker === "function") {
+    attachOllamaModelPicker(els.viewLauncher, launcherState, renderLauncherView);
+  }
 
   // Open Settings for Gemini Key
   els.viewLauncher.querySelectorAll(".btn-open-gemini-settings").forEach(btn => {
@@ -1035,6 +1030,18 @@ async function startIngestion(mode = "full") {
   if (!launcherState.courseName.trim()) {
     alert("Please provide a course folder name (e.g. CHEM 14D).");
     return;
+  }
+  if (launcherState.aiProvider === "ollama" && mode !== "gradescope_only" && typeof ollamaStartProblem === "function") {
+    if (launcherState.ollamaCheckPending) return;
+    launcherState.ollamaCheckPending = true;
+    let problem = "";
+    try { problem = await ollamaStartProblem(launcherState.ollamaModel); }
+    finally { launcherState.ollamaCheckPending = false; }
+    if (problem) {
+      alert(problem);
+      if (state.activeView === "launcher") renderLauncherView();
+      return;
+    }
   }
 
   launcherState.isIngesting = true;

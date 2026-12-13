@@ -131,6 +131,15 @@ class TestLauncherAPI(unittest.TestCase):
             server._broadcast_launcher_event(job, {"type": "step", "step": 2, "pct": pct})
         self.assertEqual([e["pct"] for e in job["events"]], [20, 48, 48, 48, 75, 100])
 
+    def test_launcher_rejects_malformed_ollama_model_names(self):
+        for bad in ("--provider", "qwen 2.5", "model;rm", "", "x" * 201):
+            with self.subTest(model=bad):
+                status, _, _ = asyncio.run(asgi_request('/api/launcher/start', method='POST', body={
+                    "course_name": "CHEM 14D", "mode": "organize_only",
+                    "ai_provider": "ollama", "ollama_model": bad,
+                }))
+                self.assertIn(status, (400, 422))
+
     def test_launcher_start_validation(self):
         # Missing course_name
         status, _, body = asyncio.run(asgi_request('/api/launcher/start', method='POST', body={

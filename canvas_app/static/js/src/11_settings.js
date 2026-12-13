@@ -123,8 +123,7 @@ function syncSettingsUI() {
   if (methodComparison) methodComparison.innerHTML = renderOrganizationMethodComparison();
   const aiProv = document.getElementById("settings-ai-provider");
   if (aiProv) aiProv.value = s.aiProvider;
-  const ollamaMod = document.getElementById("settings-ollama-model");
-  if (ollamaMod) ollamaMod.value = s.ollamaModel;
+  fillOllamaModelSelect(document.getElementById("settings-ollama-model"), null, s.ollamaModel);
   const headlessEl = document.getElementById("settings-headless");
   if (headlessEl) headlessEl.checked = s.headless;
   const autoscrollEl = document.getElementById("settings-autoscroll");
@@ -303,29 +302,26 @@ async function clearCacheAction() {
 async function probeOllamaStatus() {
   const badge = document.getElementById("settings-ollama-badge");
   const text = document.getElementById("settings-ollama-status-text");
+  const select = document.getElementById("settings-ollama-model");
   if (!badge || !text) return;
-  try {
-    const res = await fetch("/api/settings/ollama-status");
-    if (!res.ok) throw new Error();
-    const data = await res.json();
-    if (data.running) {
-      badge.textContent = "Online (Port 11434)";
-      badge.style.background = "rgba(16, 185, 129, 0.2)";
-      badge.style.color = "#10B981";
-      const models = (data.installed_models || []).join(", ");
-      text.textContent = models ? `Installed models: ${models}` : "Ollama is running (no models found).";
-    } else {
-      badge.textContent = "Offline";
-      badge.style.background = "rgba(239, 68, 68, 0.2)";
-      badge.style.color = "#EF4444";
-      text.textContent = "Ollama is not running. Start Ollama with an installed model, or choose Gemini or Keyword Heuristics.";
-    }
-  } catch {
+  await refreshOllamaModels(true);
+  fillOllamaModelSelect(select, null, state.settings.ollamaModel);
+  const status = ollamaModelState.status;
+  if (status === "ready") {
+    badge.textContent = "Online (Port 11434)";
+    badge.style.background = "rgba(16, 185, 129, 0.2)";
+    badge.style.color = "#10B981";
+  } else if (status === "offline") {
+    badge.textContent = "Offline";
+    badge.style.background = "rgba(239, 68, 68, 0.2)";
+    badge.style.color = "#EF4444";
+  } else {
     badge.textContent = "Local Port 11434";
     badge.style.background = "rgba(148, 163, 184, 0.15)";
     badge.style.color = "var(--text-muted)";
-    text.textContent = "Ollama runs on http://localhost:11434. Add Course detects models automatically.";
   }
+  text.innerHTML = ollamaModelHintHtml();
+  bindOllamaRefreshButtons(text, probeOllamaStatus);
 }
 
 // ==========================================================================
@@ -1787,7 +1783,8 @@ async function saveKeywordRules(successMessage = "Changes saved.") {
 function initExtendedSettings() {
   const s = state.settings;
   if (!["gemini", "ollama", "rules"].includes(s.aiProvider)) s.aiProvider = "gemini";
-  if (!["qwen2.5:7b", "qwen2.5:3b", "llama3.2", "mistral"].includes(s.ollamaModel)) s.ollamaModel = "qwen2.5:7b";
+  // Any installed Ollama model may be saved; the list comes from Ollama itself.
+  if (!isValidOllamaModelName(s.ollamaModel)) s.ollamaModel = "qwen2.5:7b";
   if (!["dashboard", "canvas", "timeline"].includes(s.startupView)) s.startupView = "dashboard";
   if (!["13px", "15px", "17px"].includes(s.readerFontSize)) s.readerFontSize = "15px";
   if (!["page-width", "page-fit", "100"].includes(s.pdfDefaultZoom)) s.pdfDefaultZoom = "page-width";

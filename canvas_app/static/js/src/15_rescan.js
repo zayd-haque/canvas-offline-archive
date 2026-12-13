@@ -445,12 +445,7 @@ function renderRescanView() {
                     <label class="launcher-form-label" for="rescan-ollama-model">
                       <span>Local Ollama Model</span>
                     </label>
-                    <select id="rescan-ollama-model" class="launcher-form-input">
-                      <option value="qwen2.5:7b" ${rescanState.ollamaModel === "qwen2.5:7b" ? "selected" : ""}>qwen2.5:7b (Recommended for ≥16GB Apple Silicon)</option>
-                      <option value="qwen2.5:3b" ${rescanState.ollamaModel === "qwen2.5:3b" ? "selected" : ""}>qwen2.5:3b (Low-power / Whisper-quiet)</option>
-                      <option value="llama3.2" ${rescanState.ollamaModel === "llama3.2" ? "selected" : ""}>llama3.2 (Compact local model)</option>
-                      <option value="mistral" ${rescanState.ollamaModel === "mistral" ? "selected" : ""}>mistral:7b</option>
-                    </select>
+                    ${ollamaModelPickerHtml("rescan", rescanState)}
                   </div>
                 ` : ""}
               </div>
@@ -776,6 +771,9 @@ function wireRescanEventListeners() {
       rescanState.ollamaModel = e.target.value;
     });
   }
+  if (typeof attachOllamaModelPicker === "function") {
+    attachOllamaModelPicker(els.viewRescan, rescanState, renderRescanView);
+  }
 
   // Category selection for rescrape
   document.querySelectorAll("[data-rescan-cat]").forEach(card => {
@@ -882,6 +880,19 @@ async function startRescan() {
   let backendMode = "organize_only";
   if (rescanState.operation === "gradescope") backendMode = "gradescope_only";
   else if (rescanState.operation === "rescrape") backendMode = "full";
+
+  if (rescanState.aiProvider === "ollama" && backendMode !== "gradescope_only" && typeof ollamaStartProblem === "function") {
+    if (rescanState.ollamaCheckPending) return;
+    rescanState.ollamaCheckPending = true;
+    let problem = "";
+    try { problem = await ollamaStartProblem(rescanState.ollamaModel); }
+    finally { rescanState.ollamaCheckPending = false; }
+    if (problem) {
+      alert(problem);
+      if (state.activeView === "rescan") renderRescanView();
+      return;
+    }
+  }
 
   rescanState.isIngesting = true;
   rescanState.wizardStage = 4;
