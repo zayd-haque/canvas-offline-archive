@@ -184,8 +184,7 @@ def download_single_submission(page, assign_item: dict, work_dir: str) -> list:
         return downloaded_files
 
     print(f"   Inspecting: '{assign_title}' ({assign_item.get('status', '')}) -> URL: {assign_url}")
-    if not check_internet_connection():
-        wait_for_network_resume()
+    wait_for_network_resume(assign_url)
 
     try:
         if assign_url:
