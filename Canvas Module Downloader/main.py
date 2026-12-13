@@ -225,7 +225,62 @@ def existing_archive_output(directory):
     if not os.path.isdir(target):
         raise ValueError("Existing course directory is missing")
     validate_tree(target)
-    return target
+    return capture_output_folder(target)
+
+
+def capture_output_folder(course_dir):
+    """Return the folder a course was captured into.
+
+    Captures write into a subfolder such as "<Course> Lectures & Resources"
+    (or a nested "<Course>" folder), while the library points at the course
+    folder above it. Maintenance must keep using that subfolder, or files are
+    refiled one level up, the capture's blueprint goes stale and the rescan
+    ledger is not found.
+    """
+    if os.path.isfile(os.path.join(course_dir, ".modules_map.json")):
+        return course_dir
+    candidates = []
+    with os.scandir(course_dir) as entries:
+        for entry in entries:
+            if entry.name.startswith(".") or not entry.is_dir(follow_symlinks=False):
+                continue
+            marks = [os.path.isfile(os.path.join(entry.path, name))
+                     for name in (".modules_map.json", "canvas_course.json")]
+            if any(marks):
+                candidates.append((marks, entry.path))
+    for wanted in ([True, True], [True, False], [False, True]):
+        matches = [path for marks, path in candidates if marks == wanted]
+        if len(matches) == 1:
+            return matches[0]
+        if matches:
+            break
+    return course_dir
+
+
+def reclaim_original_name(original, backup_copy):
+    """Give a refiled file back its name once the original moved to recovery.
+
+    The organizer files the staged copy while the original is still in
+    place, so an unchanged location gets "name (1).ext". Only a sibling with
+    identical bytes is renamed, never an unrelated file.
+    """
+    from archive_sync import file_digest
+    if os.path.exists(original):
+        return
+    folder, name = os.path.split(original)
+    stem, ext = os.path.splitext(name)
+    pattern = re.compile(re.escape(stem) + r" \(\d+\)" + re.escape(ext))
+    try:
+        expected = file_digest(backup_copy)
+        siblings = sorted(os.listdir(folder))
+    except OSError:
+        return
+    for candidate in siblings:
+        path = os.path.join(folder, candidate)
+        if pattern.fullmatch(candidate) and os.path.isfile(path) and not os.path.islink(path):
+            if file_digest(path) == expected:
+                os.rename(path, original)
+                return
 
 
 def run_local_reclassify(output_dir: str, course_name: str):
@@ -276,6 +331,7 @@ def run_local_reclassify(output_dir: str, course_name: str):
             saved = move_unique(source, destination)
             recovery[relative] = os.path.relpath(saved, backup)
             atomic_json(contained_path(backup, "recovery-manifest.json"), recovery)
+            reclaim_original_name(source, saved)
     # Publish the final inventory after original paths have moved to recovery storage.
     from canvas_blueprint import CourseBlueprint
     blueprint_path = contained_path(output_dir, "canvas_course.json")
