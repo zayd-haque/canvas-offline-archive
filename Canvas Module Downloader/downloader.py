@@ -65,7 +65,7 @@ def _https_response(session, url):
 
 
 def download_file(session, url, title, temp_dir):
-    """Atomic bounded downloads; stable URL identity prevents basename collisions."""
+    """Atomic bounded downloads under the server-supplied filename."""
     import hashlib
     import tempfile
     from safety import contained_path, unique_destination
@@ -83,8 +83,9 @@ def download_file(session, url, title, temp_dir):
                 filename = f"{title}.pdf"
             clean = sanitize_filename(filename)
             stem, ext = os.path.splitext(clean)
-            identity = hashlib.sha256(url.encode()).hexdigest()[:12]
-            clean = f"{stem[:140]}-{identity}{ext[:20]}"
+            # Keep the instructor's filename; a different file with the same
+            # name gets " (1)" below rather than a hash suffix on every file.
+            clean = f"{stem[:140]}{ext[:20]}"
             target = contained_path(temp_dir, clean)
             limit = 512 * 1024 * 1024
             expected = int(response.headers.get("Content-Length", "0") or 0)

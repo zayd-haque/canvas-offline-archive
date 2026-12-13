@@ -116,7 +116,7 @@ class DownloaderFollowupTests(unittest.TestCase):
         # Load only the function: importing the CLI would start caffeinate.
         tree = ast.parse((SOURCE / 'main.py').read_text(encoding='utf-8'))
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
-                     and node.name in {'run_local_reclassify', 'is_generated_reclassification_report'}]
+                     and node.name in {'run_local_reclassify', 'is_generated_reclassification_report', 'reclaim_original_name'}]
         namespace = {'os': os, 're': __import__('re'), 'CONFIG_PATH': 'unused-synthetic-config'}
         for name in ('resolve_course_root', 'validate_tree', 'contained_path', 'unique_destination', 'atomic_json', 'move_unique', 'validate_component'):
             namespace[name] = getattr(safety, name)
