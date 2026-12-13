@@ -116,8 +116,8 @@ class DownloaderFollowupTests(unittest.TestCase):
         # Load only the function: importing the CLI would start caffeinate.
         tree = ast.parse((SOURCE / 'main.py').read_text(encoding='utf-8'))
         functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
-                     and node.name in {'run_local_reclassify', 'is_generated_reclassification_report', 'reclaim_original_name'}]
-        namespace = {'os': os, 're': __import__('re'), 'CONFIG_PATH': 'unused-synthetic-config'}
+                     and node.name in {'run_local_reclassify', 'is_generated_reclassification_report', 'reclaim_original_name', 'prune_reclassification_backups'}]
+        namespace = {'os': os, 're': __import__('re'), 'shutil': shutil, 'CONFIG_PATH': 'unused-synthetic-config'}
         for name in ('resolve_course_root', 'validate_tree', 'contained_path', 'unique_destination', 'atomic_json', 'move_unique', 'validate_component'):
             namespace[name] = getattr(safety, name)
         exec(compile(ast.Module(body=functions, type_ignores=[]), 'main.py', 'exec'), namespace)
@@ -136,7 +136,7 @@ class DownloaderFollowupTests(unittest.TestCase):
             with patch.object(organizer, 'organize', organize), patch.object(canvas_blueprint.CourseBlueprint, 'load', return_value=Blueprint()):
                 for value in ('first version', 'second version'):
                     (root / 'essay.txt').write_text(value)
-                    namespace['run_local_reclassify'](str(root), 'DEMO')
+                    namespace['run_local_reclassify'](str(root), 'DEMO', keep_backups=3)
             runs = list((root / '.reclassification-backup').glob('run-*'))
             self.assertEqual(len(runs), 2)
             recovered = set()
@@ -145,6 +145,14 @@ class DownloaderFollowupTests(unittest.TestCase):
                 self.assertEqual(set(mapping), {'essay.txt'})
                 recovered.add((run / mapping['essay.txt']).read_text(encoding='utf-8'))
             self.assertEqual(recovered, {'first version', 'second version'})
+            # The default keeps only the newest run.
+            with patch.object(organizer, 'organize', organize), patch.object(canvas_blueprint.CourseBlueprint, 'load', return_value=Blueprint()):
+                (root / 'essay.txt').write_text('third version')
+                namespace['run_local_reclassify'](str(root), 'DEMO')
+            runs = list((root / '.reclassification-backup').glob('run-*'))
+            self.assertEqual(len(runs), 1)
+            mapping = json.loads((runs[0] / 'recovery-manifest.json').read_text(encoding='utf-8'))
+            self.assertEqual((runs[0] / mapping['essay.txt']).read_text(encoding='utf-8'), 'third version')
 
 
     def test_work_directory_uses_course_root_for_compact_and_nested_layouts(self):
