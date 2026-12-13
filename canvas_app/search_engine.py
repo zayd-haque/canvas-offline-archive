@@ -120,9 +120,13 @@ class CurriculumKnowledgeEngine:
         fn_low = filename.lower()
         if fn_low in self.file_map:
             return {"name": filename, "path": self.file_map[fn_low]}
-        # Try finding suffix or stem match
-        for k, v in self.file_map.items():
-            if fn_low == k or fn_low in k or Path(k).name == fn_low:
+        # Try finding suffix or stem match. Path names are computed once per engine:
+        # this runs for every module item on every background index pass.
+        names = getattr(self, '_file_names', None)
+        if names is None or len(names) != len(self.file_map):
+            names = self._file_names = [(k, Path(k).name, v) for k, v in self.file_map.items()]
+        for k, name, v in names:
+            if fn_low == k or fn_low in k or name == fn_low:
                 return {"name": Path(v).name, "path": v}
         return None
 

@@ -17,7 +17,8 @@ def open_path(path: Path, action: str) -> None:
         from native_policy import validate_native_action
     validate_native_action(path, action)
     if action == 'reveal' and path.is_file():
-        subprocess.run(['explorer.exe', '/select,', str(path)], check=True, timeout=10)
+        # explorer.exe exits with status 1 even when it opened the window.
+        subprocess.run(['explorer.exe', '/select,', str(path)], check=False, timeout=10)
     else:
         os.startfile(str(path))
 

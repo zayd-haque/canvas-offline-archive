@@ -28,7 +28,7 @@ class WindowsPortTests(unittest.TestCase):
                 native.open_path(file, 'open')
                 start.assert_called_once_with(str(file))
                 native.open_path(file, 'reveal')
-                run.assert_called_once_with(['explorer.exe', '/select,', str(file)], check=True, timeout=10)
+                run.assert_called_once_with(['explorer.exe', '/select,', str(file)], check=False, timeout=10)
 
     def test_windows_blueprint_publication(self):
         with tempfile.TemporaryDirectory() as temporary:

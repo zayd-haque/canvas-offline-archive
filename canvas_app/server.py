@@ -1836,7 +1836,7 @@ async def _run_launcher_body(job: dict, req: LauncherStartRequest):
     env["PYTHONIOENCODING"] = "utf-8"
     if venv_python.exists():
         env["VIRTUAL_ENV"] = str(venv_python.parent.parent)
-        env["PATH"] = f"{venv_python.parent}:{env.get('PATH', '')}"
+        env["PATH"] = f"{venv_python.parent}{os.pathsep}{env.get('PATH', '')}"
 
     try:
         proc = await start_pipeline_process(

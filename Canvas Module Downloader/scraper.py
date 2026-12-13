@@ -1015,6 +1015,8 @@ def scrape_all_assignments(page, course_url: str, temp_dir: str) -> tuple[list, 
                 })
                 if assign.get("score") is not None:
                     assignments_data[-1]["score"] = assign["score"]
+                    if assignments_data[-1]["submission_status"] in ("", "unsubmitted"):
+                        assignments_data[-1]["submission_status"] = "graded"
                 if assign.get("group"):
                     assignments_data[-1]["group"] = assign["group"]
 
