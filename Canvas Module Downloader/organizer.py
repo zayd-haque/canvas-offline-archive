@@ -504,6 +504,22 @@ def categorize_by_keywords(text: str, config: dict) -> str:
     return classify_document(text, "", "", "", config)
 
 
+# Capture-time caches that are consumed during organize() and safe to drop.
+TEMP_CACHE_FILES = {".syllabus_cache.txt"}
+
+
+def cleanup_temp_downloads(temp_dir: str) -> None:
+    """Remove organize()'s own metadata and caches, then the folder if empty."""
+    if not os.path.exists(temp_dir):
+        return
+    for name in os.listdir(temp_dir):
+        if (name.startswith('.') and name.endswith('.json')) or name in TEMP_CACHE_FILES:
+            os.unlink(contained_path(temp_dir, name))
+    if not os.listdir(temp_dir):
+        os.rmdir(temp_dir)
+        print("🧹 Removed empty temporary downloads folder.")
+
+
 def categorize_with_ai(file_path: str, fallback_title: str, output_dir: str,
                        config: dict, course_name: str, module_titles: list,
                        module_name: str = "", *, extracted_content=None) -> str:
@@ -1167,13 +1183,7 @@ def organize(output_dir: str, course_name: str, config_path: str):
         sort_gigantic_folders(output_dir, course_name, config, threshold=35)
 
     # Step 5: Cleanup
-    if os.path.exists(temp_dir):
-        for name in os.listdir(temp_dir):
-            if name.startswith('.') and name.endswith('.json'):
-                os.unlink(contained_path(temp_dir, name))
-        if not os.listdir(temp_dir):
-            os.rmdir(temp_dir)
-            print("🧹 Removed empty temporary downloads folder.")
+    cleanup_temp_downloads(temp_dir)
 
     # Step 6: Scan all course directories to finalize blueprint file mapping and timeline
     try:

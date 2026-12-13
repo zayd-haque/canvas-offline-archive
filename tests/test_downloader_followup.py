@@ -155,6 +155,62 @@ class DownloaderFollowupTests(unittest.TestCase):
             self.assertEqual((runs[0] / mapping['essay.txt']).read_text(encoding='utf-8'), 'third version')
 
 
+    def test_reclassification_ignores_leftover_syllabus_cache(self):
+        tree = ast.parse((SOURCE / 'main.py').read_text(encoding='utf-8'))
+        functions = [node for node in tree.body if isinstance(node, ast.FunctionDef)
+                     and node.name in {'run_local_reclassify', 'is_generated_reclassification_report', 'reclaim_original_name', 'prune_reclassification_backups'}]
+        namespace = {'os': os, 're': __import__('re'), 'shutil': shutil, 'CONFIG_PATH': 'unused-synthetic-config'}
+        for name in ('resolve_course_root', 'validate_tree', 'contained_path', 'unique_destination', 'atomic_json', 'move_unique', 'validate_component'):
+            namespace[name] = getattr(safety, name)
+        exec(compile(ast.Module(body=functions, type_ignores=[]), 'main.py', 'exec'), namespace)
+        class Blueprint:
+            file_path_map = {}
+            def scan_course_directory(self, *args):
+                pass
+            def save(self, *args, **kwargs):
+                pass
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'DEMO'
+            root.mkdir()
+            (root / 'canvas_course.json').write_text('{}')
+            (root / 'essay.txt').write_text('synthetic')
+            staging = root / '.temp_downloads'
+            staging.mkdir()
+            (staging / '.syllabus_cache.txt').write_text('Title: Course Syllabus')
+            seen = []
+            def organize(out, *args):
+                seen.append(sorted(p.name for p in (Path(out) / '.temp_downloads').iterdir()))
+                (Path(out) / '.temp_downloads' / 'essay.txt').unlink()  # placed by the real organizer
+                organizer.cleanup_temp_downloads(str(Path(out) / '.temp_downloads'))
+            with patch.object(organizer, 'organize', organize), \
+                    patch.object(canvas_blueprint.CourseBlueprint, 'load', return_value=Blueprint()), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                namespace['run_local_reclassify'](str(root), 'DEMO')
+            # The cache stays available to knowledge building, then is removed.
+            self.assertIn('.syllabus_cache.txt', seen[0])
+            self.assertIn('essay.txt', seen[0])
+            self.assertFalse(staging.exists())
+            # Any other leftover is still treated as unrecovered staging.
+            staging.mkdir()
+            (staging / 'lecture.pdf').write_bytes(b'synthetic')
+            with self.assertRaisesRegex(ValueError, 'must be recovered'):
+                namespace['run_local_reclassify'](str(root), 'DEMO')
+
+    def test_organize_cleanup_removes_its_caches_but_not_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            staging = Path(tmp) / '.temp_downloads'
+            staging.mkdir()
+            for name in ('.syllabus_cache.txt', '.announcements.json'):
+                (staging / name).write_text('x')
+            with contextlib.redirect_stdout(io.StringIO()):
+                organizer.cleanup_temp_downloads(str(staging))
+            self.assertFalse(staging.exists())
+            staging.mkdir()
+            (staging / '.syllabus_cache.txt').write_text('x')
+            (staging / 'unplaced.pdf').write_text('x')
+            organizer.cleanup_temp_downloads(str(staging))
+            self.assertEqual([p.name for p in staging.iterdir()], ['unplaced.pdf'])
+
     def test_work_directory_uses_course_root_for_compact_and_nested_layouts(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'DEMO'
