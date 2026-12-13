@@ -162,7 +162,7 @@ def run_full_scrape(course_url: str, output_dir: str, course_name: str, selected
     print("\n" + "=" * 60)
     print("🚀 PHASE 1: Browser Authentication & Dynamic Category Scanning")
     print("=" * 60)
-    resolve_course_root(output_dir, course_name)
+    course_root = resolve_course_root(output_dir, course_name)
     validate_tree(output_dir)
     cookies = []
     num_items = launch(course_url, output_dir, course_name=course_name, headless=headless, selected_categories=selected_categories, cookie_sink=cookies)
@@ -171,7 +171,13 @@ def run_full_scrape(course_url: str, output_dir: str, course_name: str, selected
         print("\n" + "=" * 60)
         print("📥 PHASE 2: Fast File Downloads")
         print("=" * 60)
-        download_all(output_dir, cookies=cookies)
+        download_all(output_dir, cookies=cookies, archive_root=course_root)
+
+    # Rescans must not file a second copy of material the archive already holds.
+    from archive_sync import drop_already_archived
+    already = drop_already_archived(contained_path(output_dir, ".temp_downloads"), course_root)
+    if already:
+        print(f"⏭️ {len(already)} item(s) unchanged since the last capture; keeping the existing copies.")
 
     print("\n" + "=" * 60)
     print("🤖 PHASE 3: AI Classification & Organization")

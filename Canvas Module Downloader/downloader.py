@@ -138,9 +138,14 @@ def download_file(session, url, title, temp_dir):
     return ""
 
 
-def download_all(output_dir: str, cookies=None) -> int:
-    """Download the module map using launcher-supplied in-memory authentication."""
+def download_all(output_dir: str, cookies=None, archive_root: str = None) -> int:
+    """Download the module map using launcher-supplied in-memory authentication.
+
+    With archive_root, a download whose recorded bytes are still in the
+    archive is skipped, so rescans fetch only new or changed material.
+    """
     from safety import contained_path, validate_tree, atomic_json
+    from archive_sync import ArchiveIndex, load_ledger, save_ledger, file_digest
     validate_tree(output_dir)
     modules_map_path = contained_path(output_dir, ".modules_map.json")
     temp_dir = contained_path(output_dir, ".temp_downloads")
@@ -162,9 +167,12 @@ def download_all(output_dir: str, cookies=None) -> int:
         downloadable_items = modules_data.get("downloadable_items", [])
         print(f"\n📥 Starting download of {len(downloadable_items)} files...")
 
+        ledger = load_ledger(output_dir)
+        index = ArchiveIndex(archive_root) if archive_root else None
         file_metadata = {}
         downloaded_count = 0
-        for index, item in enumerate(downloadable_items, start=1):
+        skipped_count = 0
+        for position, item in enumerate(downloadable_items, start=1):
             title = item.get("title", "Unknown")
             url = item.get("url", "")
             mod_name = item.get("module_name", "")
@@ -179,10 +187,20 @@ def download_all(output_dir: str, cookies=None) -> int:
                 }
                 continue
 
-            print(f"[{index}/{len(downloadable_items)}] Downloading: '{title}'")
+            known = ledger.get(url)
+            if index is not None and known and index.find(known["size"], known["sha256"]):
+                skipped_count += 1
+                continue
+
+            print(f"[{position}/{len(downloadable_items)}] Downloading: '{title}'")
 
             downloaded_name = download_file(session, url, title, temp_dir)
             if downloaded_name:
+                staged = contained_path(temp_dir, downloaded_name)
+                try:
+                    ledger[url] = {"sha256": file_digest(staged), "size": os.path.getsize(staged)}
+                except OSError:
+                    pass
                 if downloaded_name not in file_metadata:
                     downloaded_count += 1
                 previous = file_metadata.get(downloaded_name, {})
@@ -198,6 +216,9 @@ def download_all(output_dir: str, cookies=None) -> int:
         meta_path = contained_path(output_dir, ".file_metadata.json")
         atomic_json(meta_path, file_metadata)
         print(f"📋 File metadata map saved ({len(file_metadata)} items mapped).")
+        save_ledger(output_dir, ledger)
+        if skipped_count:
+            print(f"⏭️ Skipped {skipped_count} unchanged file(s) already in the archive.")
 
         print(f"\n✅ Download complete! {downloaded_count}/{len(downloadable_items)} files saved to .temp_downloads/")
     finally:
