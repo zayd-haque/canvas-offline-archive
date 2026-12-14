@@ -43,7 +43,6 @@ try:
     from .previews import PREVIEW_CACHE_DIR, _LOCK as _PREVIEW_CACHE_LOCK, generate_document_preview
     from .browser_lifecycle import BrowserLeases
     from .native import open_path, choose_directory
-    from .google_drive import DriveService, DriveError, NotConnected
 except ImportError:
     from search_engine import get_search_engine, is_synthetic_file, _STOP_INDEXING
     from local_auth import LocalAccess, COOKIE_NAME
@@ -55,7 +54,6 @@ except ImportError:
     from previews import PREVIEW_CACHE_DIR, _LOCK as _PREVIEW_CACHE_LOCK, generate_document_preview
     from browser_lifecycle import BrowserLeases
     from native import open_path, choose_directory
-    from google_drive import DriveService, DriveError, NotConnected
 
 try:
     from . import formatting
@@ -1682,113 +1680,6 @@ def update_hierarchy_settings(req: HierarchySettingsRequest):
 
 # --- Course Ingestion Launcher Daemon & Streaming Endpoints ---
 
-# ---------------------------------------------------------------- Google Drive
-# Mirrors course folders to the user's Drive with the drive.file scope. The OAuth
-# client secret comes from the environment, the macOS Keychain, or a git-ignored
-# client JSON file; the refresh token lives in .secrets/ (see google_drive.py).
-
-def _read_config_quiet():
-    try:
-        return _read_gemini_config()[0]
-    except HTTPException:
-        return {}
-
-
-_drive = DriveService(_SECRETS_DIR, _read_config_quiet, _update_config_values)
-
-
-class DriveSettingsRequest(BaseModel):
-    client_id: Optional[str] = Field(default=None, max_length=256, pattern=r'^[A-Za-z0-9._-]*$')
-    root_folder_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
-    auto_upload: Optional[bool] = None
-
-
-class DriveUploadRequest(BaseModel):
-    course_names: List[str] = Field(default_factory=list, max_length=500)
-    all_courses: bool = False
-
-
-def _drive_path_for(course_path) -> List[str]:
-    """Folder names under the Drive root: the course's path below its scan root."""
-    course = Path(course_path).resolve()
-    roots = sorted(get_effective_search_dirs(), key=lambda r: len(r.parts), reverse=True)
-    for root in roots:
-        if course != root and course.is_relative_to(root):
-            return list(course.relative_to(root).parts)
-    return [course.name]
-
-
-def _drive_call(function, *args, **kwargs):
-    try:
-        return function(*args, **kwargs)
-    except NotConnected as error:
-        raise HTTPException(409, detail=str(error)) from None
-    except DriveError as error:
-        raise HTTPException(400, detail=str(error)) from None
-
-
-@app.get('/api/drive/status')
-def api_drive_status():
-    return _drive.status()
-
-
-@app.put('/api/drive/settings')
-def api_drive_settings(req: DriveSettingsRequest):
-    values = {'auto_upload': req.auto_upload}
-    if req.client_id is not None:
-        values['client_id'] = req.client_id.strip()
-    if req.root_folder_name is not None:
-        name = req.root_folder_name.strip()
-        if not name or name in ('.', '..') or any(c in name for c in '/\\\x00'):
-            raise HTTPException(400, detail='Enter a plain folder name')
-        values['root_folder_name'] = name
-        if name != _drive.credentials.settings().get('root_folder_name', ''):
-            values['root_folder_id'] = ''
-    return _drive.update_settings(**values)
-
-
-@app.post('/api/drive/connect')
-def api_drive_connect():
-    return {'auth_url': _drive_call(_drive.sign_in.start)}
-
-
-@app.post('/api/drive/disconnect')
-def api_drive_disconnect():
-    return _drive.disconnect()
-
-
-@app.post('/api/drive/upload', status_code=202)
-def api_drive_upload(req: DriveUploadRequest):
-    courses = discover_courses()
-    names = sorted(courses) if req.all_courses else req.course_names
-    if not names:
-        raise HTTPException(400, detail='Choose at least one course')
-    selected = []
-    for name in names:
-        info = courses.get(name)
-        if info is None:
-            raise HTTPException(404, detail='Course not found')
-        selected.append((name, info['path'], _drive_path_for(info['path'])))
-    return _drive_call(_drive.start, selected)
-
-
-@app.post('/api/drive/cancel')
-def api_drive_cancel():
-    return {'job': _drive.cancel()}
-
-
-def _auto_upload_to_drive(course_name, course_dir):
-    """After a capture, start a Drive upload when the user turned that on."""
-    status = _drive.status()
-    if not (status['auto_upload'] and status['connected'] and os.path.isdir(course_dir)):
-        return None
-    try:
-        _drive.start([(course_name, course_dir, _drive_path_for(course_dir))])
-        return 'Uploading this course to Google Drive in the background.'
-    except DriveError as error:
-        return f'Google Drive upload did not start: {error}'
-
-
 class LauncherStartRequest(BaseModel):
     course_url: str = Field(default="", max_length=4096)
     course_name: str = Field(max_length=240)
@@ -2286,10 +2177,6 @@ async def _run_launcher_body(job: dict, req: LauncherStartRequest):
         "message": f"Capture complete ({files_count} files organized); search indexing continues in the background.",
         "level": "success"
     })
-
-    drive_note = await asyncio.to_thread(_auto_upload_to_drive, course_name, course_dir)
-    if drive_note:
-        _broadcast_launcher_event(job, {"type": "log", "message": drive_note, "level": "info"})
 
     job["status"] = "done"
     job["active_step"] = 0

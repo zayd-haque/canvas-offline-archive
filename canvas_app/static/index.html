@@ -238,7 +238,6 @@
           <button type="button" class="active" data-settings-section="general" aria-pressed="true">Appearance & Viewer</button>
           <button type="button" data-settings-section="ingestion" aria-pressed="false">AI & Course Setup</button>
           <button type="button" data-settings-section="directories" aria-pressed="false">Course Directories</button>
-          <button type="button" data-settings-section="drive" aria-pressed="false">Google Drive</button>
         </nav>
         <div class="settings-modal-body">
         <div data-settings-panel="general" class="settings-panel">
@@ -448,40 +447,6 @@
               <button type="button" id="settings-apply-launcher" class="settings-button secondary">Apply to launcher</button>
               <p id="settings-launcher-status" class="settings-status" role="status"></p>
             </div>
-          </section>
-        </div>
-        <div data-settings-panel="drive" class="settings-panel hidden">
-          <section class="settings-section">
-            <h3 class="settings-title">Upload to Google Drive</h3>
-            <p class="settings-desc">Copies your saved courses into one Google Drive folder with the same folder layout as on this computer. The app can only see files it uploads itself. Unchanged files are skipped, changed files get a new version, and nothing in Drive is deleted.</p>
-            <p id="drive-status" class="settings-status" role="status">Checking Google Drive…</p>
-            <label class="settings-label" for="drive-client-id">OAuth client ID (Desktop app)</label>
-            <div class="settings-input-row">
-              <input id="drive-client-id" type="text" spellcheck="false" autocomplete="off" placeholder="1234-abc.apps.googleusercontent.com" class="settings-input">
-              <button type="button" id="drive-client-save" class="settings-button">Save</button>
-            </div>
-            <p id="drive-secret-status" class="settings-desc" style="margin-top:6px;"></p>
-            <div class="settings-input-row" style="margin-top: 8px;">
-              <button type="button" id="drive-connect" class="settings-button">Connect Google Drive</button>
-              <button type="button" id="drive-disconnect" class="settings-button hidden">Disconnect</button>
-            </div>
-          </section>
-          <section class="settings-section">
-            <h3 class="settings-title">Drive folder &amp; uploads</h3>
-            <label class="settings-label" for="drive-root-name">Folder name in My Drive</label>
-            <div class="settings-input-row">
-              <input id="drive-root-name" type="text" spellcheck="false" maxlength="120" class="settings-input" value="Canvas Offline Archive">
-              <button type="button" id="drive-root-save" class="settings-button">Save</button>
-            </div>
-            <label class="settings-check" style="margin-top:10px;"><input type="checkbox" id="drive-auto-upload"> Upload a course to Drive automatically after each capture or rescan</label>
-            <label class="settings-label" for="drive-course" style="margin-top:12px;">Upload now</label>
-            <div class="settings-input-row">
-              <select id="drive-course" class="settings-input"><option value="">All courses</option></select>
-              <button type="button" id="drive-upload" class="settings-button">Upload</button>
-              <button type="button" id="drive-cancel" class="settings-button hidden">Stop</button>
-            </div>
-            <p id="drive-job" class="settings-status" role="status" style="margin-top:8px;"></p>
-            <ul id="drive-errors" class="settings-desc" style="margin-top:4px;"></ul>
           </section>
         </div>
         <div data-settings-panel="directories" class="settings-panel hidden">
@@ -708,7 +673,7 @@
   <button type="button" id="onboarding-resume" class="onboarding-resume hidden">Resume setup guide</button>
 
   <script src="/static/js/icons.js?v=74"></script>
-  <script src="/static/js/app.js?v=1390b6a610b6"></script>
+  <script src="/static/js/app.js?v=d7da8451c3b7"></script>
 
 </body>
 </html>
