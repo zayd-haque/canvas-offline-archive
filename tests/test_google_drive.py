@@ -171,7 +171,9 @@ class CredentialTests(DriveTestCase):
     def test_token_file_is_private_and_status_hides_secrets(self):
         self.connect()
         token = self.root / '.secrets' / 'google_drive_token.json'
-        self.assertEqual(token.stat().st_mode & 0o777, 0o600)
+        if os.name == 'posix':  # Windows has no POSIX mode bits; the file lives under the user profile.
+            self.assertEqual(token.stat().st_mode & 0o777, 0o600)
+        self.assertTrue(token.is_file())
         status = json.dumps(self.service.status())
         self.assertNotIn('kc-secret', status)
         self.assertNotIn('refresh-1', status)
@@ -195,8 +197,9 @@ class SignInTests(DriveTestCase):
         redirect = params['redirect_uri']
         self.assertTrue(redirect.startswith('http://127.0.0.1:'))
         # A request with the wrong state is ignored and the flow keeps waiting.
-        with self.assertRaises(urllib.error.HTTPError):
+        with self.assertRaises(urllib.error.HTTPError) as rejected:
             urllib.request.urlopen(redirect + '?state=wrong&code=x', timeout=5)
+        rejected.exception.close()
         self.assertEqual(self.service.sign_in.state['status'], 'waiting')
         with urllib.request.urlopen(f"{redirect}?state={params['state']}&code=abc", timeout=5) as page:
             self.assertIn(b'Google Drive connected', page.read())
