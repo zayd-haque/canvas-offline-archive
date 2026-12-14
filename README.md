@@ -59,6 +59,16 @@ Use the launcher each time you start the server: it opens a fresh authenticated 
 
 The app does not automatically download a local AI model or silently switch providers after a provider error.
 
+## Upload to Google Drive
+
+Settings → **Google Drive** copies saved courses into one folder in your Google Drive (default "Canvas Offline Archive"), keeping the same folder layout as on your computer. Unchanged files are skipped, changed files get a new version of the same Drive file, and nothing in Drive is deleted. You can also turn on uploading automatically after each capture or rescan.
+
+The app uses the `drive.file` scope, so it can only see folders and files it created. You need your own Google Cloud OAuth client of type **Desktop app** with your account added as a test user:
+
+- Paste the client ID in Settings, or point `GOOGLE_OAUTH_CLIENT_JSON` at the downloaded client JSON.
+- The client secret is read from `GOOGLE_OAUTH_CLIENT_SECRET`, then the macOS Keychain (`security add-generic-password -s canvas-offline-archive-google-oauth -a client_secret -w`), then the client JSON file. It is never written to config.json.
+- After you click **Connect Google Drive** and approve in the browser, the refresh token is kept in `Canvas Module Downloader/.secrets/google_drive_token.json` (owner-only, git-ignored). **Disconnect** revokes it.
+
 ## Online and offline behavior
 
 | Task | Connection needed? |
@@ -67,6 +77,7 @@ The app does not automatically download a local AI model or silently switch prov
 | Capture or rescan a Canvas course or sync Gradescope | Yes, plus valid authorization |
 | Classify with Keyword Heuristics or an installed Ollama model | No cloud AI connection |
 | Classify with Gemini | Yes; eligible content is sent to Google |
+| Upload to Google Drive | Yes; the course files you upload are sent to your Google Drive |
 
 An empty install does not make Canvas available offline. You need to capture a course while online first. Capture completeness varies by institution, permissions, published content, and file type.
 
