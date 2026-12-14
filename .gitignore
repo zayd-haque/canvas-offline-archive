@@ -27,8 +27,3 @@ dist/
 .python/
 .python-download.*/
 .python-install.lock
-
-# Google OAuth client downloads and Drive sign-in tokens.
-client_secret*.json
-google_oauth_client.json
-google_drive_token.json

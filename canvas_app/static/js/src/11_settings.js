@@ -179,7 +179,7 @@ function syncSettingsUI() {
 }
 
 function openSettingsModal(section = "general") {
-  if (typeof section !== "string" || !["general", "ingestion", "directories", "search", "drive"].includes(section)) {
+  if (typeof section !== "string" || !["general", "ingestion", "directories", "search"].includes(section)) {
     section = "general";
   }
   settingsReturnFocus = document.activeElement;
@@ -198,7 +198,6 @@ function openSettingsModal(section = "general") {
   });
 
   loadGeminiKeyStatus();
-  loadDriveSettings();
   loadDirectoriesSettings();
   loadHierarchySettings();
   loadKeywordRules();
@@ -1958,7 +1957,6 @@ function initExtendedSettings() {
   });
   // Connect the explicit credential save action to its guarded writer.
   document.getElementById("settings-key-save").addEventListener("click", saveGeminiKey);
-  initDriveSettings();
   const btnIdxRefresh = document.getElementById("settings-index-refresh");
   if (btnIdxRefresh) btnIdxRefresh.addEventListener("click", () => refreshSettingsIndex());
   const btnIdxRebuild = document.getElementById("settings-index-rebuild");
